@@ -16,9 +16,10 @@ L'utilisateur est la personne qui mène les expériences de détection de défau
 ### User Story 1 - Savoir exactement quelles données existent (Priority: P1)
 
 L'expérimentateur lance la préparation des données et obtient un catalogue : la liste des
-panneaux physiques, toutes les images qui représentent chacun d'eux (formats, variantes gamma,
-moitiés A/B, copies ré-annotées), l'image retenue comme référence pour chaque panneau, et un
-jeu unique d'annotations ramené au repère de cette image de référence.
+panneaux physiques, les acquisitions (scans distincts) de chacun, toutes les images qui
+représentent chaque acquisition (formats, variantes gamma, copies tournées ou ré-annotées),
+l'image retenue comme référence pour chaque acquisition, et un jeu unique d'annotations par
+acquisition, ramené au repère de cette image de référence.
 
 **Why this priority**: sans ce regroupement, un même panneau compte plusieurs fois, les
 annotations de variantes différentes ne se superposent pas, et tout ce qui suit (tuiles,
@@ -31,18 +32,21 @@ défauts annotés retombent au bon endroit sur l'image de référence.
 
 **Acceptance Scenarios**:
 
-1. **Given** un panneau présent en cinq formats et une variante gamma, **When** le catalogue
-   est produit, **Then** ce panneau apparaît une seule fois, avec ses six images rattachées et
-   une image de référence sans perte.
-2. **Given** un panneau annoté sur une variante tournée d'un quart de tour par rapport à
+1. **Given** une acquisition présente en cinq formats et une variante gamma, **When** le
+   catalogue est produit, **Then** elle apparaît une seule fois, avec ses six images rattachées
+   et une image de référence sans perte.
+1b. **Given** deux fichiers de même nom mais issus de deux scans différents de la même pièce,
+   **When** le catalogue est produit, **Then** ils forment deux acquisitions distinctes du même
+   panneau, et les annotations de l'une ne sont jamais reportées sur l'autre.
+2. **Given** une acquisition annotée sur une variante tournée ou retournée par rapport à
    l'image de référence, **When** les annotations sont normalisées, **Then** chaque défaut est
    exprimé dans le repère de l'image de référence et recouvre la même zone de la pièce.
-3. **Given** un panneau annoté dans deux fichiers de richesse différente, **When** les
-   annotations sont normalisées, **Then** un seul jeu est retenu pour ce panneau, l'autre est
-   conservé comme source secondaire, et le panneau est signalé « annotation incomplète
+3. **Given** une acquisition annotée dans deux fichiers de richesse différente, **When** les
+   annotations sont normalisées, **Then** un seul jeu est retenu pour cette acquisition, l'autre
+   est conservé comme source secondaire, et l'acquisition est signalée « annotation incomplète
    possible ».
-4. **Given** un panneau dont seule une image avec perte existe, **When** le catalogue est
-   produit, **Then** cette image est retenue comme référence et le panneau est marqué
+4. **Given** une acquisition dont seule une image avec perte existe, **When** le catalogue est
+   produit, **Then** cette image est retenue comme référence et l'acquisition est marquée
    « référence avec perte ».
 5. **Given** un fichier image illisible ou tronqué, **When** le catalogue est produit,
    **Then** le fichier est listé comme écarté avec la raison, et la préparation continue.
@@ -140,9 +144,11 @@ sources sur deux panneaux.
 - Une annotation est une ligne brisée (ni rectangle ni polygone) : elle est conservée avec sa
   nature propre et ne compte pas comme un masque précis.
 - Un défaut annoté dépasse les limites de l'image : il est rogné aux limites et signalé.
-- Deux moitiés A et B d'un panneau n'ont pas d'image entière correspondante : chaque moitié
-  est traitée comme une image de référence distincte, mais les deux restent dans le même
-  panneau et donc dans le même lot.
+- Deux images du même panneau se ressemblent sans qu'on puisse établir qu'elles viennent du
+  même scan : elles sont traitées comme deux acquisitions distinctes (aucun report
+  d'annotation), mais restent dans le même panneau et donc dans le même lot.
+- Une image de calibration (règle graduée posée sur la pièce) est cataloguée comme telle et
+  exclue des tuiles.
 - Un même nom de panneau apparaît dans deux sessions d'acquisition : voir les hypothèses.
 - Les données brutes sont incomplètes (panneau présent dans un seul format, session tronquée) :
   la préparation aboutit avec ce qui existe et le signale.
@@ -156,11 +162,13 @@ sources sur deux panneaux.
 **Catalogue**
 
 - **FR-001**: Le système MUST recenser tous les fichiers des données brutes et rattacher
-  chaque image à un panneau physique unique, quels que soient son format, sa variante gamma,
-  son découpage en moitiés ou son dossier d'origine.
-- **FR-002**: Le système MUST désigner pour chaque panneau une image de référence, en
+  chaque image à un panneau physique unique et, au sein de ce panneau, à une acquisition,
+  quels que soient son format, sa variante gamma, son orientation ou son dossier d'origine.
+- **FR-001b**: Deux images ne MUST être rattachées à la même acquisition que si leur contenu
+  le prouve ; le nom de fichier seul ne suffit pas. Dans le doute, elles sont séparées.
+- **FR-002**: Le système MUST désigner pour chaque acquisition une image de référence, en
   préférant une image sans perte et sans correction gamma ; à défaut, il MUST retenir la
-  meilleure image disponible et marquer le panneau en conséquence.
+  meilleure image disponible et marquer l'acquisition en conséquence.
 - **FR-003**: Le système MUST enregistrer pour chaque image ses dimensions, sa nature (avec ou
   sans perte, variante gamma ou non) et son lien géométrique avec l'image de référence.
 - **FR-004**: Le système MUST écarter, en le consignant avec la raison, tout fichier illisible,
@@ -168,15 +176,16 @@ sources sur deux panneaux.
 
 **Annotations**
 
-- **FR-005**: Le système MUST produire pour chaque panneau annoté un jeu unique d'annotations,
-  exprimé dans le repère de l'image de référence.
+- **FR-005**: Le système MUST produire pour chaque acquisition annotée un jeu unique
+  d'annotations, exprimé dans le repère de son image de référence. Une annotation MUST NOT
+  être reportée d'une acquisition à une autre.
 - **FR-006**: Le système MUST conserver pour chaque défaut sa classe d'origine, sa nature
   (rectangle, polygone, ligne brisée) et le fichier source dont il provient.
-- **FR-007**: Quand plusieurs fichiers annotent le même panneau, le système MUST en retenir un
-  seul comme jeu principal selon une règle explicite et documentée, conserver les autres comme
-  sources secondaires, et signaler le panneau « annotation incomplète possible » si les jeux
-  diffèrent.
-- **FR-008**: Le système MUST refuser d'utiliser les annotations d'un panneau dont le lien
+- **FR-007**: Quand plusieurs fichiers annotent la même acquisition, le système MUST en retenir
+  un seul comme jeu principal selon une règle explicite et documentée, conserver les autres
+  comme sources secondaires, et signaler l'acquisition « annotation incomplète possible » si
+  les jeux diffèrent.
+- **FR-008**: Le système MUST refuser d'utiliser les annotations d'une image dont le lien
   géométrique avec l'image de référence ne peut pas être établi avec certitude, et le signaler.
 
 **Tuiles**
@@ -215,14 +224,16 @@ sources sur deux panneaux.
 ### Key Entities *(include if feature involves data)*
 
 - **Panneau** : une pièce physique scannée. Identifié de façon unique ; possède une ou
-  plusieurs images, une image de référence, des signalements éventuels.
-- **Image** : un fichier représentant un panneau ou une moitié de panneau. Caractérisée par
+  plusieurs acquisitions. C'est l'unité du découpage en lots.
+- **Acquisition** : un scan distinct d'un panneau. Possède une ou plusieurs images de même
+  contenu, une image de référence, au plus un jeu principal d'annotations, des signalements.
+- **Image** : un fichier représentant une acquisition. Caractérisée par
   son format, ses dimensions, sa nature (perte, gamma) et son lien géométrique avec l'image
   de référence.
 - **Défaut** : une zone annotée sur un panneau. Caractérisé par sa classe, sa nature
   (rectangle, polygone, ligne brisée), sa géométrie dans le repère de référence et sa source.
 - **Tuile** : une fenêtre de taille fixe dans une image de référence. Caractérisée par son
-  panneau, sa position, son statut et les défauts qu'elle touche.
+  panneau, son acquisition, sa position, son statut et les défauts qu'elle touche.
 - **Découpage** : une répartition identifiée et datée des panneaux en lots.
 - **Signalement** : une réserve attachée à un panneau ou à un fichier (annotation incomplète
   possible, référence avec perte, repère à vérifier, fichier écarté).
@@ -255,9 +266,11 @@ sources sur deux panneaux.
 - Un même nom de panneau dans deux sessions d'acquisition désigne la même pièce physique : les
   deux acquisitions sont donc placées dans le même lot. C'est le choix le plus prudent contre
   les fuites ; il sera révisé si l'on apprend que ce sont des pièces différentes.
-- Les suffixes `A` et `B` désignent deux moitiés d'un même panneau.
-- Les scans du dossier de ré-annotation sont des copies de panneaux des sessions, et leurs
-  annotations, plus riches, sont retenues comme jeu principal pour ces panneaux.
+- Constat sur les données actuelles : les suffixes `A` et `B`, et parfois deux formats d'un
+  même nom, désignent des scans différents de la même pièce (décalés ou retournés), pas des
+  copies. Un nom de fichier identifie donc le panneau, jamais l'acquisition.
+- Les fichiers du dossier de ré-annotation sont des copies tournées d'images des sessions ;
+  quand deux fichiers annotent la même acquisition, le plus riche est le jeu principal.
 - Un panneau sans fichier d'annotation n'est pas « sain » : ses tuiles sont « non vérifiées ».
 - La taille des tuiles et leur recouvrement sont des paramètres ; leurs valeurs par défaut
   seront fixées au moment du plan, en fonction de la taille des défauts observés.
