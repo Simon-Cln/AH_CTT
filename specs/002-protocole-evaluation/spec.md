@@ -146,8 +146,8 @@ par les points attendus, et que les autres classes sont rapportées séparément
   signalé comme non évaluable plutôt qu'évalué avec un seuil d'un autre lot.
 - Un lot contient si peu de tuiles saines que le taux de fausses alarmes demandé correspond à
   moins d'une tuile : le taux réellement atteint est rapporté à côté du taux demandé.
-- Plusieurs tuiles ont exactement le même score que le seuil : la règle de départage est fixe
-  et documentée, et le taux réellement atteint est rapporté.
+- Plusieurs tuiles ont exactement le même score que le seuil : elles ne sont pas en alarme
+  (il faut dépasser le seuil), et le taux réellement atteint est rapporté.
 - Un défaut n'est touché que par des tuiles hors pièce ou sans score : il est compté comme non
   évaluable et signalé, pas comme manqué.
 - Un même défaut physique est annoté sur deux acquisitions du même panneau : il compte une fois
@@ -177,9 +177,9 @@ par les points attendus, et que les autres classes sont rapportées séparément
 **Mesures**
 
 - **FR-006**: Un défaut MUST être compté comme retrouvé si au moins une des tuiles qui le
-  touchent a un score supérieur ou égal au seuil ; il compte une seule fois.
+  touchent a un score qui dépasse le seuil ; il compte une seule fois.
 - **FR-007**: Le taux de fausses alarmes MUST être la part des tuiles saines dont le score
-  atteint le seuil. Les tuiles non vérifiées et hors pièce MUST NOT entrer dans ce taux.
+  dépasse le seuil. Les tuiles non vérifiées et hors pièce MUST NOT entrer dans ce taux.
 - **FR-008**: Le seuil MUST être déterminé séparément pour chaque lot, à partir des seules
   tuiles saines de ce lot, pour atteindre le taux de fausses alarmes fixé.
 - **FR-009**: La mesure principale MUST être la part des défauts de corrosion (`corrosion` et

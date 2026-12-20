@@ -2,15 +2,16 @@
 
 ## R1. Détermination du seuil dans un lot
 
-**Decision** : pour un taux de fausses alarmes demandé `r` et un lot ayant `N` tuiles saines,
-le nombre d'alarmes autorisé est `n = floor(r x N)`. Le seuil est la plus petite valeur de score
-`v` telle que le nombre de tuiles saines de score `>= v` ne dépasse pas `n`. Si aucune valeur ne
-convient (ex æquo en tête), il n'y a pas de seuil : aucune tuile n'est en alarme. Le taux
-réellement atteint (`alarmes / N`) est toujours rapporté.
+**Decision** : une tuile est en alarme si son score dépasse strictement le seuil. Pour un taux
+de fausses alarmes demandé `r` et un lot ayant `N` tuiles saines, le nombre d'alarmes autorisé
+est `n = floor(r x N)` et le seuil est le `(n+1)`-ième score sain le plus élevé. Au plus `n`
+tuiles saines le dépassent, ex æquo compris. Le taux réellement atteint (`alarmes / N`) est
+toujours rapporté. Si `n = N`, toutes les tuiles sont en alarme.
 
 **Rationale** : le taux demandé n'est jamais dépassé, les ex æquo sont traités sans tirage au
-sort, et la règle ne dépend que de l'ordre des scores (invariance à toute transformation
-strictement croissante, FR-015).
+sort, un détecteur parfait retrouve tout même quand aucune fausse alarme n'est autorisée, et la
+règle ne dépend que de l'ordre des scores (invariance à toute transformation strictement
+croissante, FR-015).
 
 **Alternatives considered** : quantile interpolé (peut dépasser le taux demandé et dépend de
 l'échelle des scores) ; départage aléatoire des ex æquo (non reproductible sans graine

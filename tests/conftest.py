@@ -130,3 +130,52 @@ def snapshot(root: Path) -> list:
         for p in root.rglob("*")
         if p.is_file()
     )
+
+
+# --- Cas d'évaluation en mémoire -----------------------------------------------------
+
+EVAL_SPLIT = {"split_id": "abc123def456", "n_folds": 2, "folds": {"A_1": 0, "B_1": 1, "B_2": 1}}
+EVAL_DECLARATION = {
+    "split_id": "abc123def456",
+    "method": "essai",
+    "params": {"k": 1},
+    "code_version": "abc1234",
+    "seed": 0,
+    "cross_validated": True,
+}
+# défaut -> (classe, tuiles touchées)
+EVAL_DEFECTS = {
+    "A_1-01-d001": ("corrosion", ["A_1-def-000", "A_1-def-001"]),
+    "A_1-01-d002": ("pit_corrosion", ["A_1-def-002"]),
+    "A_1-01-d003": ("scratch", ["A_1-def-003"]),
+    "B_1-01-d001": ("corrosion", ["B_1-def-000"]),
+    "B_1-01-d002": ("dark_spots", ["B_1-def-001"]),
+    "B_2-01-d001": ("corrosion", ["B_2-def-000"]),
+}
+
+
+def eval_case(n_healthy: int = 100):
+    """Trois panneaux en deux lots : tuiles saines, avec défaut, non vérifiées, hors pièce."""
+    tiles = []
+    for panel, n_def in (("A_1", 4), ("B_1", 2), ("B_2", 1)):
+        for status, short, n in (
+            ("healthy", "hea", n_healthy),
+            ("defective", "def", n_def),
+            ("unverified", "unv", 10),
+            ("out_of_part", "out", 5),
+        ):
+            tiles += [
+                {"tile_id": f"{panel}-{short}-{i:03d}", "panel_id": panel, "status": status}
+                for i in range(n)
+            ]
+    links = [
+        {"tile_id": t, "defect_id": d, "label": label}
+        for d, (label, ts) in EVAL_DEFECTS.items()
+        for t in ts
+    ]
+    return tiles, links
+
+
+def eval_scores(tiles: list, fn) -> list:
+    """Lignes de scores : `fn(tuile, rang dans son statut)` -> score."""
+    return [{"tile_id": t["tile_id"], "score": str(fn(t, int(t["tile_id"][-3:])))} for t in tiles]

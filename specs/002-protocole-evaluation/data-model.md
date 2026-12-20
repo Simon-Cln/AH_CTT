@@ -50,7 +50,7 @@ Couverture obligatoire : toutes les tuiles de statut `defective` et `healthy`. L
 | `panels` | liste | Panneaux du lot. |
 | `n_healthy`, `n_defective`, `n_unverified_scored` | entiers | Tuiles du lot ayant un score, par statut. |
 | `evaluable` | booléen | Faux si `n_healthy` vaut 0. |
-| `operating_points` | liste | Pour chaque taux de `fa_rates` et de `curve_rates` : `fa_rate`, `threshold` (ou `null` si aucun seuil ne convient), `fa_achieved`, `false_alarms`, `unverified_alarms`. |
+| `operating_points` | liste | Pour chaque taux de `fa_rates` et de `curve_rates` : `fa_rate`, `threshold` (`null` quand tout est en alarme), `fa_achieved`, `false_alarms`, `unverified_alarms`. |
 | `auroc` | dictionnaire groupe → décimal ou `null` | `null` si le lot n'a aucune tuile du groupe. |
 
 ### Groupe de classes (`classes[g]`)
@@ -67,8 +67,7 @@ Couverture obligatoire : toutes les tuiles de statut `defective` et `healthy`. L
 ## Règles de calcul
 
 - Seuil d'un lot à un taux donné : research.md R1.
-- Défaut retrouvé : au moins une tuile liée (`tile_defects.csv`) de score `>= seuil`. Sans
-  seuil, aucun défaut n'est retrouvé.
+- Défaut retrouvé : au moins une tuile liée (`tile_defects.csv`) de score `> seuil`.
 - `recall` = `found / n_defects`. `mean`, `std` : sur les lots évaluables ayant au moins un
   défaut du groupe ; `std` vaut `null` s'il y a moins de deux lots.
 - Tous les décimaux sont arrondis à 6 chiffres dans le fichier ; aucun horodatage.
