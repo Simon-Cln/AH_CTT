@@ -14,6 +14,10 @@ defects-eval = "defect_detection.eval_cli:main"
 
 [dependency-groups]
 dev = ["ruff", "pytest"]
+ml = [
+    "timm>=1.0.32",
+    "torch>=2.16.0",
+]
 
 [build-system]
 requires = ["hatchling"]
