@@ -64,9 +64,23 @@ non partagées. Le découpage en lots reste sûr dans les deux cas, puisqu'il se
 **Alternatives considered** : regrouper par nom de fichier (faux, voir tableau) ; recaler les
 scans décalés pour reporter les annotations (complexe, incertain, hors périmètre).
 
-**Limite connue** : le score a été mesuré avec le profil de colonnes pris sur l'axe de balayage.
-L'implémentation doit d'abord ramener chaque image en « portrait » avant de comparer ; les
-seuils sont à confirmer par le contrôle visuel du quickstart (SC-002).
+**Résultat après implémentation** (profil pris le long de l'axe de balayage, correction gamma
+annulée par mise au carré avant comparaison) :
+
+- même scan : 0,91 à 1,00 sur les 23 images rattachées (formats sans perte 1,00 ; le minimum,
+  0,91, est une variante gamma de `C_6`) ;
+- scans différents, sur les paires examinées (`C_1`, `C_4`, `C_5`, `C_6`, `F_1`) : au plus 0,77
+  (`C_4.raw` contre `C_4B.jpg`) ;
+- deuxième orientation, sur ces mêmes paires rattachées : sous 0,32, donc sans ambiguïté ;
+- sans annulation du gamma, les variantes gamma tombaient entre 0,85 et 0,93, à cheval sur le seuil.
+
+Constats supplémentaires : `C_5.raw`, `C_5.bmp` et `C_5.tiff` sont trois scans différents (de même
+pour `C_6`) ; `C_4.bmp` et `C_4.tiff` sont le scan de `C_4A.jpg`, pas celui de `C_4.raw`. Les
+variantes gamma de `C_6` (0,89 et 0,91) restent à la limite du seuil. Contrôle visuel fait sur
+22 défauts de `C_1-03`, `C_3-02`, `C_5-05` et `F_1-03` : tous les contours tombent sur le défaut.
+
+**Limite connue** : des scores intermédiaires (0,5 à 0,77) existent entre fichiers du même
+panneau. Ils peuvent venir du même scan retraité autrement ; ils sont séparés par prudence.
 
 ## R3. Annotations
 

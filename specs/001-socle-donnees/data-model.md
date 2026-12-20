@@ -23,7 +23,7 @@ haut à gauche, `x` vers la droite, `y` vers le bas, dans le repère de l'image 
 | `width`, `height` | entiers | Dimensions de l'image de référence. |
 | `images` | liste d'Image | Toutes les images de même contenu, référence comprise. |
 | `kind` | `scan` \| `calibration` | `calibration` si le nom contient `MeasuringTape` ; exclue des tuiles. |
-| `flags` | liste | Parmi `reference_avec_perte`, `reference_gamma`, `annotation_incomplete_possible`, `non_annotee`. |
+| `flags` | liste | `reference_avec_perte`, `reference_gamma` dans `catalog.json` ; `annotation_incomplete_possible`, `non_annotee` dans `annotations.json`, par acquisition. |
 
 ### Image
 
@@ -69,7 +69,7 @@ listés dans `secondary_sources` avec leur nombre de formes.
 | `x`, `y`, `size` | entiers | Fenêtre `[x, x+size) x [y, y+size)` entièrement dans l'image ; la dernière rangée et la dernière colonne sont recalées sur le bord. |
 | `status` | texte | Voir ci-dessous. |
 | `fg_fraction` | décimal | Part de pixels au-dessus du seuil de fond. |
-| `defects` | liste | Identifiants des défauts touchés. |
+| `n_defects`, `labels` | entier, texte | Nombre de défauts touchés et leurs classes ; le détail est dans le lien tuile – défaut. « Touché » = la boîte englobante du défaut recouvre la tuile. |
 
 Règle de statut, dans cet ordre :
 
@@ -104,6 +104,7 @@ Règle de statut, dans cet ordre :
 | `data/processed/annotations.json` | Défauts par acquisition, sources secondaires, fichiers écartés. |
 | `data/processed/tiles.csv` | Une ligne par tuile. |
 | `data/processed/tile_defects.csv` | Une ligne par lien tuile – défaut. |
+| `data/processed/tiles.meta.json` | Paramètres du découpage en tuiles. |
 | `data/processed/report.md` | Rapport de synthèse. |
 | `data/processed/cache/` | Versions réduites des images (accélération uniquement, supprimable). |
 | `splits/split-<split_id>.json` | Découpage ; versionné par git ; jamais écrasé. |
