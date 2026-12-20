@@ -82,6 +82,14 @@ class Describer:
         return F.normalize(tokens, dim=-1)
 
 
+def progress(step: str, done: int, added: int, total: int, start: float) -> int:
+    """Affiche l'avancement tous les 500 éléments environ."""
+    new = done + added
+    if new // 500 != done // 500 or new == total:
+        print(f"{step} : {new} / {total} en {time.time() - start:.0f} s", flush=True)
+    return new
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--raw-dir", default="data/raw")
@@ -124,7 +132,9 @@ def main() -> None:
     start = time.time()
     bank, bank_fold = [], []
     healthy = [t for t in tiles if t["status"] == "healthy"]
+    done = 0
     for meta, arrays in batches(raw, catalog, healthy, a.batch_size):
+        done = progress("mémoire", done, len(meta), len(healthy), start)
         feats = describe(arrays)
         idx = np.stack([rng.choice(feats.shape[1], a.per_tile, replace=False) for _ in meta])
         picked = torch.gather(
@@ -144,7 +154,9 @@ def main() -> None:
     # Passe 2 : chaque tuile est notée contre la mémoire qui exclut son propre lot.
     start = time.time()
     scores = []
+    done = 0
     for meta, arrays in batches(raw, catalog, tiles, a.batch_size):
+        done = progress("notation", done, len(meta), len(tiles), start)
         feats = describe(arrays)
         memory = banks[fold_of[meta[0]["panel_id"]]]  # un lot = une acquisition = un panneau
         k = max(1, round(a.top_fraction * feats.shape[1]))
