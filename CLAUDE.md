@@ -6,38 +6,46 @@ sur des scans de carlingues. Contrainte principale : très peu de défauts annot
 ## Données
 
 ```
-data/raw/20251006/         session du 6 oct. 2025 (9 scans, 8 annotés)
-data/raw/20251015/         session du 15 oct. 2025 (incomplète : F_3 n'existe qu'en .bmp)
-data/raw/experimentation/  3 scans ré-annotés plus finement (F_1, F_3B_, C_3-gamma_2)
-data/processed/            tout ce qui est dérivé (tuiles, masques, index) — à créer
+data/raw/20251006/         session du 6 oct. 2025 (jpg et png uniquement)
+data/raw/20251015/         session du 15 oct. 2025 (raw, bmp, tiff ; incomplète : F_3 n'a que son .bmp)
+data/raw/experimentation/  copies tournées de scans des sessions, ré-annotées plus finement
+data/processed/            produits du socle de données (régénérables, hors git)
+splits/                    découpages en lots, versionnés
 ```
 
 - `data/raw` est **immuable** (un hook bloque toute écriture). Tout dérivé va dans `data/processed`.
 - `data/` n'est pas dans git. Ne jamais y ajouter d'image ni la copier ailleurs.
-- Scans : niveaux de gris 8 bits, 16 384 px sur 35 000 à 60 000 px. Ne jamais charger un scan
-  entier en mémoire sans nécessité : lire par fenêtres ou par tuiles.
-- Un même scan existe en plusieurs formats (`raw`, `bmp`, `tiff`, `png`, `jpg`) et en variante
-  `gamma-2` / `gamma_2`. Préférer un format sans perte ; le `jpg` seulement s'il n'y a rien d'autre.
-  Les suffixes `A` / `B` semblent être des moitiés d'un même panneau (à confirmer).
-- Annotations : JSON X-AnyLabeling à côté de l'image (`shapes[].label`, `shape_type`, `points`).
-  Rectangles et polygones sont mélangés ; un rectangle n'est pas un masque précis.
-  Les coordonnées se rapportent à l'image nommée dans `imagePath` (attention aux variantes
-  tournées : `experimentation/F_1` est en 43 000 x 16 384, `20251015/F_1` en 16 384 x 43 000).
+- Scans : niveaux de gris 8 bits, 16 384 px sur 35 000 à 60 000 px. Lire par fenêtres
+  (`defect_detection.pixels.open_pixels` puis `read_window`).
+- **Panneau** = pièce physique, déduite du nom (`C_1`, `F_3`, `T1_1`). **Acquisition** = un scan
+  distinct d'un panneau. **Un nom de fichier n'identifie pas un scan** : `C_5.raw`, `C_5A.jpg` et
+  `C_5B.jpg` sont trois scans différents de la même pièce, et `F_1.raw` n'est pas le même scan que
+  `F_1.jpg`. Le rattachement se fait par comparaison de contenu (`matching.py`).
+- Les variantes `gamma` sont en RVB et tournées d'un quart de tour, dans un sens variable.
+- Annotations : JSON X-AnyLabeling à côté de l'image (`shapes[].label`, `shape_type`, `points`),
+  dans le repère de l'image nommée par `imagePath`. Rectangles, polygones et lignes brisées sont
+  mélangés ; un rectangle n'est pas un masque précis. Une annotation ne se reporte jamais d'une
+  acquisition à une autre.
 - Classes : `corrosion`, `pit_corrosion`, `dark_spots`, `scratch`, `abrasion`, `indent`, `unknown`.
+- Détail des constats : `specs/001-socle-donnees/research.md`.
 
 ## Règles de méthode (non négociables)
 
-1. **Découpage entraînement / test par panneau entier**, jamais par tuile. Les moitiés A/B et les
-   variantes de format d'un même panneau restent dans le même lot.
+1. **Découpage entraînement / test par panneau entier**, jamais par tuile. Toutes les
+   acquisitions et toutes les images d'un même panneau restent dans le même lot.
 2. Toute métrique annoncée précise le découpage utilisé et le nombre de défauts dans le lot de test.
 3. Une zone non annotée n'est pas forcément saine : les annotations sont incomplètes sur certains
-   scans (comparer `20251015/F_1.json`, 26 formes, à `experimentation/F_1.json`, 63 formes).
+   scans (`20251015/F_1.json`, 26 formes, et `experimentation/F_1.json`, 63 formes, annotent le
+   même scan). Les tuiles `unverified` ne sont pas des tuiles saines.
 4. Graines aléatoires fixées et configuration enregistrée pour chaque expérience.
 
 ## Commandes
 
 ```
 uv sync                 # installe l'environnement
+uv run defects-data all # catalogue, annotations, tuiles, découpage, rapport (data/processed)
+uv run defects-eval baseline --method random|pixels   # scores d'une référence sans apprentissage
+uv run defects-eval run --scores S.csv --declaration D.json   # évalue des scores
 uv run pytest           # tests rapides (les tests marqués slow sont exclus)
 uv run pytest -m slow   # tests qui lisent les vraies images
 uv run ruff check .     # lint
@@ -49,5 +57,14 @@ uv run ruff format .    # formatage
 - Code dans `src/defect_detection`, tests dans `tests`.
 - Le pipeline (données, découpage en tuiles, évaluation) se spécifie avant d'être codé.
   L'exploration de modèles se fait par expériences suivies, pas par spécifications.
+- Fonctionnalités : Spec Kit (`specs/`, constitution dans `.specify/memory/constitution.md`).
+- Le découpage en vigueur est `splits/current.json` ; tout résultat cite son identifiant.
+- Évaluer un détecteur : un CSV `tile_id,score` (plus haut = plus suspect) couvrant toutes les
+  tuiles `defective` et `healthy`, et une déclaration JSON (`split_id`, `method`, `params`,
+  `code_version`, `seed`, `cross_validated: true`). Depuis Python :
+  `defect_detection.evaluation.evaluate`. Détail : `specs/002-protocole-evaluation/`.
+- Tout résultat se compare à la référence `random` sur le même découpage : un défaut touche
+  plusieurs tuiles, donc le hasard retrouve plus de défauts que le taux de fausses alarmes.
+- Résultats dans `data/processed/evaluations/`, hors git.
 - Hooks Claude (`.claude/settings.json`) : protection de `data/raw`, ruff après chaque édition,
   tests rapides en fin de tour.

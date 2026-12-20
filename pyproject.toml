@@ -3,7 +3,14 @@ name = "defect-detection"
 version = "0.1.0"
 description = "Détection automatique de défauts (corrosion, rayures...) sur scans de carlingues d'hélicoptère"
 requires-python = ">=3.12,<3.14"
-dependencies = []
+dependencies = [
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+]
+
+[project.scripts]
+defects-data = "defect_detection.cli:main"
+defects-eval = "defect_detection.eval_cli:main"
 
 [dependency-groups]
 dev = ["ruff", "pytest"]
@@ -18,6 +25,7 @@ packages = ["src/defect_detection"]
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
+extend-exclude = [".specify", ".claude"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
