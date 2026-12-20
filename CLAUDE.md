@@ -44,6 +44,8 @@ splits/                    découpages en lots, versionnés
 ```
 uv sync                 # installe l'environnement
 uv run defects-data all # catalogue, annotations, tuiles, découpage, rapport (data/processed)
+uv run defects-eval baseline --method random|pixels   # scores d'une référence sans apprentissage
+uv run defects-eval run --scores S.csv --declaration D.json   # évalue des scores
 uv run pytest           # tests rapides (les tests marqués slow sont exclus)
 uv run pytest -m slow   # tests qui lisent les vraies images
 uv run ruff check .     # lint
@@ -57,5 +59,12 @@ uv run ruff format .    # formatage
   L'exploration de modèles se fait par expériences suivies, pas par spécifications.
 - Fonctionnalités : Spec Kit (`specs/`, constitution dans `.specify/memory/constitution.md`).
 - Le découpage en vigueur est `splits/current.json` ; tout résultat cite son identifiant.
+- Évaluer un détecteur : un CSV `tile_id,score` (plus haut = plus suspect) couvrant toutes les
+  tuiles `defective` et `healthy`, et une déclaration JSON (`split_id`, `method`, `params`,
+  `code_version`, `seed`, `cross_validated: true`). Depuis Python :
+  `defect_detection.evaluation.evaluate`. Détail : `specs/002-protocole-evaluation/`.
+- Tout résultat se compare à la référence `random` sur le même découpage : un défaut touche
+  plusieurs tuiles, donc le hasard retrouve plus de défauts que le taux de fausses alarmes.
+- Résultats dans `data/processed/evaluations/`, hors git.
 - Hooks Claude (`.claude/settings.json`) : protection de `data/raw`, ruff après chaque édition,
   tests rapides en fin de tour.

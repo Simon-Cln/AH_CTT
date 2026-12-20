@@ -93,3 +93,21 @@ mégarde.
 
 **Decision** : les références déclarent le commit git courant (`git rev-parse --short HEAD`),
 suivi de `-modifie` si l'arbre de travail a des changements ; `inconnue` hors dépôt git.
+
+## R9. Premières mesures (découpage `15ec7bc4d0fb`, 206 défauts de corrosion, 7 panneaux)
+
+| Référence | À 1 % de fausses alarmes | À 5 % | Séparation globale (corrosion, par lot) |
+|---|---|---|---|
+| `random` (graine 0) | 11 / 206 (5,3 %) | 28 / 206 (13,6 %) | 0,45 à 0,57 |
+| `pixels` | 0 / 206 (0,0 %) | 13 / 206 (6,3 %) | 0,61 à 0,84 |
+
+Lecture :
+
+- Le hasard retrouve plus de défauts que le taux de fausses alarmes, parce qu'un défaut touche
+  plusieurs tuiles (1 159 liens pour 269 défauts) et qu'une seule suffit. Tout résultat se lit
+  donc contre `random`, pas contre le taux lui-même.
+- `pixels` sépare un peu mieux que le hasard en moyenne (séparation globale au-dessus de 0,6),
+  mais fait moins bien aux faibles taux de fausses alarmes : ses scores les plus élevés tombent
+  sur des tuiles saines. Ce score simple n'est pas un détecteur utilisable.
+- Les paramètres de `pixels` n'ont pas été ajustés après ces mesures.
+- Durée : références produites et évaluées en 2 min 50 s.
