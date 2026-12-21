@@ -24,6 +24,7 @@ faute de tuiles saines sur leur scan) :
 | Hasard | 5,2 % | 14,2 % |
 | Plus proche voisin sur descripteurs DINOv2 | 1,9 % | 14,8 % |
 | Classifieur linéaire sur descripteurs DINOv2 | 41,3 % | 75,5 % |
+| Le même, en exigeant une réaction au bon endroit | 31,6 % | 61,3 % |
 
 Le classifieur repère pour l'instant des zones de surface dégradée plutôt que des défauts
 individuels, et manque les petits défauts isolés. Détail, vérifications et limites :
@@ -78,7 +79,11 @@ Un détecteur fournit deux fichiers :
 Le protocole refuse toute entrée incomplète ou basée sur un autre découpage, puis mesure la
 part des défauts de corrosion retrouvés à 1 % et 5 % de fausses alarmes, par scan, par panneau
 et par lot. Le seuil est déterminé scan par scan ; les défauts d'un scan sans tuile saine sont
-écartés et décomptés. Tout résultat se compare à la référence `random` : un défaut touche plusieurs tuiles,
+écartés et décomptés.
+
+Avec un troisième fichier, `--points` (CSV `tile_id,x,y,score` des endroits où le détecteur
+réagit), le protocole ajoute une mesure localisée : un défaut n'est retrouvé que si une
+réaction tombe sur lui, à 32 px près. Tout résultat se compare à la référence `random` : un défaut touche plusieurs tuiles,
 donc le hasard retrouve plus de défauts que le taux de fausses alarmes.
 
 ### Expériences

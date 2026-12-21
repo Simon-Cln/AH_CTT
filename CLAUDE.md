@@ -73,6 +73,9 @@ uv run ruff format .    # formatage
 - Le seuil d'évaluation est déterminé par scan : un défaut n'est comparé qu'aux tuiles saines de
   son propre scan. Un scan sans tuile saine (aujourd'hui `F_1-03`, 51 défauts de corrosion) est
   écarté de la mesure et décompté. Détail : `specs/003-seuil-par-scan/`.
+- Mesure localisée : avec `--points` (CSV `tile_id,x,y,score`), un défaut n'est retrouvé que si
+  une réaction tombe dans sa boîte à 32 px près. À donner avec la mesure par tuile, jamais
+  seule. Détail : `specs/004-mesure-localisee/`.
 - Expériences dans `experiments/`, consignées dans `experiments/JOURNAL.md` ; les descripteurs
   DINOv2 sont en cache dans `data/processed/cache/features/`.
 - Résultats dans `data/processed/evaluations/`, hors git.

@@ -93,7 +93,25 @@ def test_sc003_sc008_rerun_is_identical_and_nothing_else_changes(tmp_path):
             "--declaration",
             str(pred / "declaration.json"),
         ]
+        if (pred / "points.csv").exists():  # mesure localisée : mêmes entrées qu'à l'origine
+            args += ["--points", str(pred / "points.csv")]
         assert eval_cli.main(["run", *args]) == 0  # identique : accepté sans --force
         assert (target / "results.json").read_bytes() == before
     assert snapshot(RAW) == raw_before and snapshot(SPLITS) == splits_before
     assert {n: (OUT / n).read_bytes() for n in SOCLE} == socle_before
+
+
+def test_localized_measure_covers_the_same_defects_and_scans():
+    result = result_of("probe-dinov2-s14")
+    local = result["localized"]
+    assert local is not None and local["n_points"] > 100_000
+    assert [(c["group"], c["n_defects"]) for c in local["classes"]] == [
+        (c["group"], c["n_defects"]) for c in result["classes"]
+    ]
+    measurable = [s["acquisition_id"] for s in result["scans"] if s["measurable"]]
+    assert [s["acquisition_id"] for s in local["scans"]] == measurable
+    for s in local["scans"]:
+        for p in s["operating_points"]:
+            assert p["fa_achieved"] <= p["fa_rate"] + 1e-9
+    for m in local["main"]:
+        assert 0 < m["found"] <= m["n_defects"]

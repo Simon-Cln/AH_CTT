@@ -16,6 +16,18 @@ fausses alarmes sur les tuiles saines. Les résultats détaillés sont dans
 | `knn-dinov2-s14` | `6b69ba4` | 3 / 155 (1,9 %) | 23 / 155 (14,8 %) | — |
 | `probe-dinov2-s14` | `ab2300b` | 64 / 155 (41,3 %) | 117 / 155 (75,5 %) | 65,7 % ± 25,7 |
 
+### Au bon endroit ? (mesure localisée, protocole 004, tolérance 32 px)
+
+Un défaut n'est retrouvé que si une des dix réponses les plus fortes d'une tuile tombe sur sa
+boîte. Même taux de fausses alarmes que la mesure par tuile.
+
+| Méthode | Par tuile à 1 % | Localisée à 1 % | Par tuile à 5 % | Localisée à 5 % |
+|---|---|---|---|---|
+| `probe-dinov2-s14` | 64 / 155 (41,3 %) | 49 / 155 (31,6 %) | 117 / 155 (75,5 %) | 95 / 155 (61,3 %) |
+
+Lecture : environ un défaut sur cinq compté « retrouvé » par tuile l'était grâce à une réaction
+située ailleurs dans la tuile. Les rectangles larges restent faciles à toucher.
+
 **À lire avec ces chiffres** (information du 2026-12-21) : l'annotateur n'a marqué que les
 plus gros défauts visibles, et il en manque beaucoup. Les tuiles « saines » contiennent donc des
 défauts non annotés. Conséquences : le taux de fausses alarmes est un majorant, la part de
