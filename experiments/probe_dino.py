@@ -116,6 +116,7 @@ def main() -> None:
     )
 
     scores = {}
+    weights = {}  # classifieur de chaque lot, pour les cartes de réponse
     k_top = max(1, round(a.top_fraction * n_cells))
     for k in range(split["n_folds"]):
         train = f_all != k
@@ -123,6 +124,7 @@ def main() -> None:
         w, b = fit_logistic((x_all[train] - mean) / std, y_all[train], a.weight_decay, a.steps)
         w_raw = w / std  # le classifieur s'applique ensuite aux descripteurs bruts
         b_raw = b - (mean / std) @ w
+        weights[f"w{k}"], weights[f"b{k}"] = w_raw.numpy(), b_raw.numpy()
         test = np.flatnonzero(fold == k)
         for start in range(0, len(test), 256):
             chunk = test[start : start + 256]
@@ -140,6 +142,7 @@ def main() -> None:
     io.write_csv(
         target / "scores.csv", ["tile_id", "score"], [list(s) for s in sorted(scores.items())]
     )
+    np.savez(target / "weights.npz", **weights)
     params = {
         "features": a.features,
         "model": index["model"],

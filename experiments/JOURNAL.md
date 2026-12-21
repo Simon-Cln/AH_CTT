@@ -1,9 +1,25 @@
 # Journal des expériences
 
-Toutes les mesures suivent le protocole de `specs/002-protocole-evaluation` sur le découpage
-`15ec7bc4d0fb` (5 lots, par panneau entier). Mesure principale : part des 206 défauts de
-corrosion (7 panneaux) retrouvés à 1 % et 5 % de fausses alarmes sur les tuiles saines.
-Les résultats détaillés sont dans `data/processed/evaluations/` (hors git).
+Toutes les mesures suivent le protocole d'évaluation sur le découpage `15ec7bc4d0fb` (5 lots,
+par panneau entier). Mesure principale : part des défauts de corrosion retrouvés à 1 % et 5 % de
+fausses alarmes sur les tuiles saines. Les résultats détaillés sont dans
+`data/processed/evaluations/` (hors git).
+
+## Résultats en vigueur (protocole 003 : seuil par scan)
+
+155 défauts de corrosion mesurés sur 7 panneaux ; 51 écartés (scan `F_1-03`, sans tuile saine).
+
+| Méthode | Code | À 1 % | À 5 % | Moyenne entre lots à 5 % |
+|---|---|---|---|---|
+| `random` (graine 0) | `8bc18f3` | 8 / 155 (5,2 %) | 22 / 155 (14,2 %) | — |
+| `pixels` (taches sombres) | `8bc18f3` | 0 / 155 (0,0 %) | 15 / 155 (9,7 %) | — |
+| `knn-dinov2-s14` | `6b69ba4` | 3 / 155 (1,9 %) | 23 / 155 (14,8 %) | — |
+| `probe-dinov2-s14` | `ab2300b` | 64 / 155 (41,3 %) | 117 / 155 (75,5 %) | 65,7 % ± 25,7 |
+
+## Résultats obsolètes (protocole 002 : seuil par lot)
+
+Conservés pour mémoire. Ils comparaient les défauts de `F_1-03` aux tuiles saines d'un autre
+scan, ce qui gonflait le lot `F_1` (voir `specs/003-seuil-par-scan`).
 
 | Date | Méthode | Code | À 1 % | À 5 % | Séparation globale (corrosion, par lot) |
 |---|---|---|---|---|---|

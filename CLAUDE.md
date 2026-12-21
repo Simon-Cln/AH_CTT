@@ -65,6 +65,11 @@ uv run ruff format .    # formatage
   `defect_detection.evaluation.evaluate`. Détail : `specs/002-protocole-evaluation/`.
 - Tout résultat se compare à la référence `random` sur le même découpage : un défaut touche
   plusieurs tuiles, donc le hasard retrouve plus de défauts que le taux de fausses alarmes.
+- Le seuil d'évaluation est déterminé par scan : un défaut n'est comparé qu'aux tuiles saines de
+  son propre scan. Un scan sans tuile saine (aujourd'hui `F_1-03`, 51 défauts de corrosion) est
+  écarté de la mesure et décompté. Détail : `specs/003-seuil-par-scan/`.
+- Expériences dans `experiments/`, consignées dans `experiments/JOURNAL.md` ; les descripteurs
+  DINOv2 sont en cache dans `data/processed/cache/features/`.
 - Résultats dans `data/processed/evaluations/`, hors git.
 - Hooks Claude (`.claude/settings.json`) : protection de `data/raw`, ruff après chaque édition,
   tests rapides en fin de tour.

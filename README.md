@@ -11,21 +11,23 @@ découpage en lots et le journal des expériences.
 | Étape | État |
 |---|---|
 | Socle de données : catalogue, annotations, tuiles, découpage en lots | Fait |
-| Protocole d'évaluation et références sans apprentissage | Fait |
+| Protocole d'évaluation (seuil par scan) et références sans apprentissage | Fait |
 | Détection d'anomalies sans annotation (plus proche voisin, DINOv2) | Essayé, pas mieux que le hasard |
 | Classifieur appris sur les défauts annotés | Premier résultat net, à consolider |
 
-Part des 206 défauts de corrosion retrouvés, en validation croisée par panneau entier :
+Part des défauts de corrosion retrouvés, en validation croisée par panneau entier, chaque
+défaut étant comparé aux tuiles saines de son propre scan (155 défauts mesurés, 51 écartés
+faute de tuiles saines sur leur scan) :
 
 | Méthode | À 1 % de fausses alarmes | À 5 % |
 |---|---|---|
-| Hasard | 5,3 % | 13,6 % |
-| Plus proche voisin sur descripteurs DINOv2 | 1,0 % | 8,7 % |
-| Classifieur linéaire sur descripteurs DINOv2 | 58,3 % | 86,4 % |
+| Hasard | 5,2 % | 14,2 % |
+| Plus proche voisin sur descripteurs DINOv2 | 1,9 % | 14,8 % |
+| Classifieur linéaire sur descripteurs DINOv2 | 41,3 % | 75,5 % |
 
-Le dernier chiffre est à lire avec ses réserves : un lot sur cinq est surévalué, et le modèle
-repère des zones de surface dégradée plutôt que des défauts individuels. Détail, vérifications
-et limites : [experiments/JOURNAL.md](experiments/JOURNAL.md).
+Le classifieur repère pour l'instant des zones de surface dégradée plutôt que des défauts
+individuels, et manque les petits défauts isolés. Détail, vérifications et limites :
+[experiments/JOURNAL.md](experiments/JOURNAL.md).
 
 ## Les données en bref
 
@@ -72,8 +74,9 @@ Un détecteur fournit deux fichiers :
   `cross_validated: true`.
 
 Le protocole refuse toute entrée incomplète ou basée sur un autre découpage, puis mesure la
-part des défauts de corrosion retrouvés à 1 % et 5 % de fausses alarmes, par lot et par
-panneau. Tout résultat se compare à la référence `random` : un défaut touche plusieurs tuiles,
+part des défauts de corrosion retrouvés à 1 % et 5 % de fausses alarmes, par scan, par panneau
+et par lot. Le seuil est déterminé scan par scan ; les défauts d'un scan sans tuile saine sont
+écartés et décomptés. Tout résultat se compare à la référence `random` : un défaut touche plusieurs tuiles,
 donc le hasard retrouve plus de défauts que le taux de fausses alarmes.
 
 ### Expériences
