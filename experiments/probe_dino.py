@@ -63,17 +63,30 @@ def polygon_cells(polygons: list[list], grid: int, tile_size: int) -> np.ndarray
     return mask
 
 
-def fit_logistic(x: torch.Tensor, y: torch.Tensor, weight_decay: float, steps: int):
-    """Régression logistique équilibrée entre classes ; renvoie (poids, biais)."""
+def fit_logistic(
+    x: torch.Tensor,
+    y: torch.Tensor,
+    weight_decay: float,
+    steps: int,
+    sample_weight: torch.Tensor | None = None,
+):
+    """Régression logistique équilibrée entre classes ; renvoie (poids, biais).
+
+    Les deux classes pèsent autant. `sample_weight` répartit le poids de la classe positive
+    entre ses exemples (par défaut, à parts égales).
+    """
     w = torch.zeros(x.shape[1], requires_grad=True)
     b = torch.zeros(1, requires_grad=True)
-    pos_weight = (y == 0).sum() / (y == 1).sum().clamp(min=1)
-    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    pos, neg = y == 1, y == 0
+    share = neg.sum() / len(y)  # poids total de chaque classe, comme avec pos_weight
+    sw = torch.ones(len(y)) if sample_weight is None else sample_weight.clone().float()
+    weights = torch.where(pos, share * sw / sw[pos].sum().clamp(min=1e-12), 1.0 / len(y))
     opt = torch.optim.LBFGS([w, b], max_iter=steps, line_search_fn="strong_wolfe")
 
     def closure():
         opt.zero_grad()
-        loss = loss_fn(x @ w + b, y) + weight_decay * (w * w).sum()
+        bce = torch.nn.functional.binary_cross_entropy_with_logits(x @ w + b, y, reduction="none")
+        loss = (weights * bce).sum() + weight_decay * (w * w).sum()
         loss.backward()
         return loss
 
@@ -91,6 +104,12 @@ def main() -> None:
         choices=["boxes", "polygons"],
         default="boxes",
         help="boxes : toutes les boîtes de corrosion ; polygons : seulement les contours précis",
+    )
+    p.add_argument(
+        "--weighting",
+        choices=["cells", "defects"],
+        default="cells",
+        help="cells : chaque case positive pèse autant ; defects : chaque défaut pèse autant",
     )
     p.add_argument("--neg-per-tile", type=int, default=8)
     p.add_argument("--weight-decay", type=float, default=1e-3)
@@ -142,7 +161,7 @@ def main() -> None:
     torch.manual_seed(a.seed)
 
     # Exemples d'apprentissage : cases sur un défaut de corrosion, et cases de tuiles saines.
-    xs, ys, fs = [], [], []
+    xs, ys, fs, ws = [], [], [], []
     for n, tile_id in enumerate(index["tile_ids"]):
         if healthy[n]:
             cells = rng.choice(n_cells, a.neg_per_tile, replace=False)
@@ -152,14 +171,24 @@ def main() -> None:
             # ses cases restent « inconnues »
             cells = np.flatnonzero(positives_of(tile_id))
             label = 1.0
+            if a.weighting == "defects" and len(cells):
+                # chaque défaut de la tuile répartit un poids de 1 entre ses cases
+                per_cell = np.zeros(n_cells)
+                for link in links[tile_id]:
+                    own = np.flatnonzero(positive_cells([link], grid, int(tiles[tile_id]["size"])))
+                    if len(own):
+                        per_cell[own] = np.maximum(per_cell[own], 1.0 / len(own))
+                weight = per_cell[np.sort(cells)]
         else:
             continue  # tuile avec un défaut d'une autre classe : ni positive ni négative
         if len(cells):
             xs.append(np.asarray(features[n, np.sort(cells)], dtype=np.float32))
             ys += [label] * len(cells)
+            ws += list(weight) if label == 1.0 and a.weighting == "defects" else [1.0] * len(cells)
             fs += [fold[n]] * len(cells)
     x_all = torch.from_numpy(np.concatenate(xs))
     y_all = torch.tensor(ys)
+    w_all = torch.tensor(ws, dtype=torch.float32)
     f_all = torch.tensor(np.array(fs))
     print(
         f"exemples : {int(y_all.sum())} cases de corrosion, {int((y_all == 0).sum())} cases saines",
@@ -173,7 +202,9 @@ def main() -> None:
     for k in range(split["n_folds"]):
         train = f_all != k
         mean, std = x_all[train].mean(0), x_all[train].std(0).clamp(min=1e-6)
-        w, b = fit_logistic((x_all[train] - mean) / std, y_all[train], a.weight_decay, a.steps)
+        w, b = fit_logistic(
+            (x_all[train] - mean) / std, y_all[train], a.weight_decay, a.steps, w_all[train]
+        )
         w_raw = w / std  # le classifieur s'applique ensuite aux descripteurs bruts
         b_raw = b - (mean / std) @ w
         weights[f"w{k}"], weights[f"b{k}"] = w_raw.numpy(), b_raw.numpy()
@@ -215,6 +246,7 @@ def main() -> None:
         "top_fraction": a.top_fraction,
         "points_per_tile": a.points_per_tile,
         "positives": a.positives,
+        "weighting": a.weighting,
         "training": "cases sur défauts de corrosion annotés et cases de tuiles saines, autres lots",
     }
     io.write_json(
