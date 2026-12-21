@@ -16,3 +16,16 @@
 - [X] T014 Identité complète dans `web/src/styles/site.css`
 - [X] T015 Vérifier dans le navigateur : accueil, ouverture, contrôle en direct, taches, lampe, planche contact
 - [X] T016 Mettre à jour `README.md`, `CLAUDE.md` et `specs/008-interface-inspection/contracts/api.md`
+
+## Deuxième passe (demande du 2026-12-21 : en-tête, pied de page, comparaison avec les annotations, autres idées)
+
+- [X] T017 Étudier l'en-tête et le pied de page de sites primés, consigner dans `specs/009-refonte-ressuage/research.md`
+- [X] T018 Servir les annotations d'un scan dans le repère d'affichage, sans le type : `src/defect_detection/web_state.py`, `web_server.py`, tests
+- [X] T019 [US4] Marques de l'annotateur à la craie, superposées ou en rideau, dans `web/src/viewer/zoneLayer.ts`, `heatLayer.ts`, `web/src/App.tsx`
+- [X] T020 [US4] Compte des annotations recoupées par une zone : `matchedShapes` dans `web/src/geometry.ts`, affichage dans `web/src/panels/Controls.tsx`
+- [X] T021 [P] Pied à coulisse dans `web/src/viewer/zoneLayer.ts` et `Viewer.tsx`
+- [X] T022 [P] Relecture du balayage en tirant sur la règle : `web/src/panels/Ruler.tsx`, `web/src/App.tsx`
+- [X] T023 [P] Crépitement pendant le contrôle : `web/src/sound.ts`
+- [X] T024 [P] Ronde par le plus proche voisin, chemin tracé : `tourOrder` dans `web/src/geometry.ts`
+- [X] T025 En-tête fixe et pied de page plein écran : `web/src/panels/ScanSheet.tsx`, `web/src/styles/site.css`
+- [X] T026 Vérifier dans le navigateur : en-tête, pied de page, comparaison superposée et en rideau, pied à coulisse, ronde. Non vérifié à l'écran : relecture du balayage, crépitement (son), mode « réduire les animations ».

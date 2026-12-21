@@ -110,8 +110,13 @@ taches sont un dessin des cases signalées ; les zones et leurs mesures sont exa
 la commande `defects-detect`.
 
 Clavier : `↓` et `↑` pour passer d'une zone à l'autre, `Échap` pour revenir à la pièce entière,
-`H` pour masquer taches et cercles, `R` pour le révélateur, `L` pour la lampe rasante, `Espace`
-pour la ronde d'inspection.
+`H` pour masquer taches et cercles, `R` pour le révélateur, `A` pour comparer avec les annotations
+(superposées, puis en rideau), `L` pour la lampe rasante, `M` pour le pied à coulisse, `Espace`
+pour la ronde d'inspection, `S` pour le crépitement.
+
+La comparaison avec l'annotateur donne le nombre d'annotations du scan qu'une zone recoupe. Ce
+n'est pas une mesure de performance : l'annotateur n'a marqué que les plus gros défauts, et la
+référence reste la validation croisée.
 
 ### Évaluer un détecteur
 

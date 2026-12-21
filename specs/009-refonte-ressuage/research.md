@@ -36,3 +36,15 @@ fichier, aucune police, aucune image n'en est repris.
   d'OpenSeadragon), relu comme texture ; la pente de luminosité est éclairée depuis le curseur.
 - **Planche contact** : route `crop.jpg`, lue dans le niveau réduit le plus proche.
 - **Écriture des plans (ISO 3098)** envisagée puis écartée : pas de version embarquable trouvée.
+
+## En-tête et pied de page (relevé le 2026-12-21)
+
+| Site | En-tête | Pied de page |
+|---|---|---|
+| basement.studio | fixe, 36 px de haut, transparent ; marque à gauche, sections au centre avec leur nombre en exposant, état à droite | 727 px de haut, noir ; mot géant sur toute la largeur, filet, sections en grand, mentions en petit à droite |
+| landonorris.com | marque à gauche, deux boutons à droite | plein écran, couleur inversée ; une phrase, deux colonnes de liens en capitales, bandeau défilant de logos, barre de mentions |
+| rauno.me | une rangée de graduations en guise de menu | un bloc dans la couleur d'accent, une liste de phrases courtes |
+
+Retenu : barre fine à trois zones avec compte en exposant, qui s'efface en descendant ; pied de
+page plein écran inversé avec bandeau défilant (les noms de panneaux), colonnes sous filets,
+mot géant et barre de mentions.

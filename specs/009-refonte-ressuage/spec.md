@@ -53,3 +53,30 @@ zone à la suivante.
 
 Relief en trois dimensions, son, pied à coulisse de mesure, fiche de contrôle exportable en PDF,
 zoom continu depuis le plan de l'appareil, rejouer l'analyse en glissant sur la règle.
+
+## Deuxième passe
+
+### 4. Comparer avec l'annotateur (priorité 1)
+Les formes tracées par l'annotateur s'affichent à la craie (blanc), le détecteur reste en rouge.
+Deux façons de comparer : superposées, ou en rideau — un séparateur que l'on tire, annotateur à
+gauche, détecteur à droite. Le volet donne le nombre d'annotations du scan qu'une zone recoupe.
+
+*Critères* : le type de défaut n'est jamais affiché ni transmis ; le compte est donné avec la
+mise en garde « l'annotateur n'a marqué que les plus gros défauts : une zone sans annotation
+n'est pas une erreur » ; ce compte n'est pas une mesure de performance (la référence reste la
+validation croisée), et l'avertissement « panneau vu à l'apprentissage » reste affiché.
+
+### 5. Cadre du site
+Un en-tête fin et fixe (marque, sections, état du détecteur) qui s'efface en descendant ; un
+pied de page plein écran, inversé : bandeau défilant des panneaux, méthode, clavier, données,
+mot géant.
+
+### Idées réalisées dans cette passe
+Pied à coulisse (cote en pixels du scan), relecture du balayage en tirant sur la règle,
+crépitement dont la densité suit les réactions, ronde par le plus proche voisin avec son chemin.
+
+### Idées non réalisées
+- **Des hélicoptères aux défauts** : il faudrait un plan de l'appareil et la position de chaque
+  panneau dessus ; ces informations ne sont pas dans les données.
+- **Relief en trois dimensions** : reporté.
+- **Cote en millimètres** : l'échelle du scan (mm par pixel) n'est pas connue.

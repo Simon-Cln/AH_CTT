@@ -46,4 +46,10 @@ Avec « réduire les animations » : tout est immédiat, le compteur ne joue pas
 ## Clavier
 
 `↓` `↑` zone suivante, précédente · `Échap` pièce entière · `H` taches et cercles ·
-`R` révélateur · `L` lampe rasante · `Espace` ronde d'inspection.
+`R` révélateur · `A` annotations (superposées, puis en rideau, puis masquées) · `L` lampe rasante ·
+`M` pied à coulisse · `Espace` ronde d'inspection · `S` crépitement.
+
+## Deux mains, deux matières
+
+Le détecteur écrit en rouge (taches, cercles au crayon gras, numéros). L'annotateur écrit à la
+craie : trait blanc sur ombre d'encre. Le rouge ne sert jamais aux annotations.
