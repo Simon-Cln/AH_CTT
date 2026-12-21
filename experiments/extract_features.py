@@ -10,6 +10,7 @@ Lancer :
 """
 
 import argparse
+import math
 import time
 from pathlib import Path
 
@@ -20,6 +21,31 @@ from common import Describer, batches, progress
 from defect_detection import io
 
 
+def describe_crops(describe: Describer, arrays: np.ndarray, crops: int) -> torch.Tensor:
+    """Descripteurs [B, N, C] ; avec `crops > 1`, chaque tuile est décrite par morceaux.
+
+    La tuile est coupée en `crops x crops` morceaux décrits séparément, puis les grilles sont
+    recollées en une seule grille plus fine, dans l'ordre ligne par ligne.
+    """
+    if crops == 1:
+        return describe(arrays)
+    b, h, w = arrays.shape
+    ch, cw = h // crops, w // crops
+    parts = [
+        arrays[:, i * ch : (i + 1) * ch, j * cw : (j + 1) * cw]
+        for i in range(crops)
+        for j in range(crops)
+    ]
+    feats = [describe(part) for part in parts]  # crops² appels de B images
+    g = math.isqrt(feats[0].shape[1])
+    c = feats[0].shape[2]
+    rows = [
+        torch.cat([feats[i * crops + j].reshape(b, g, g, c) for j in range(crops)], dim=2)
+        for i in range(crops)
+    ]
+    return torch.cat(rows, dim=1).reshape(b, (g * crops) ** 2, c)
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--raw-dir", default="data/raw")
@@ -27,8 +53,10 @@ def main() -> None:
     p.add_argument("--model", default="vit_small_patch14_dinov2.lvd142m")
     p.add_argument("--input-size", type=int, default=448)
     p.add_argument("--batch-size", type=int, default=32)
-    p.add_argument("--name", default="dinov2-s14-448")
+    p.add_argument("--crops", type=int, default=1, help="découpe chaque tuile en crops x crops")
+    p.add_argument("--name", default=None)
     a = p.parse_args()
+    a.name = a.name or f"dinov2-s14-{a.input_size}" + (f"-x{a.crops}" if a.crops > 1 else "")
 
     raw, out = Path(a.raw_dir), Path(a.out_dir)
     io.ensure_outside(raw, out)
@@ -44,7 +72,7 @@ def main() -> None:
     start = time.time()
     done = 0
     for meta, arrays in batches(raw, catalog, tiles, a.batch_size):
-        feats = describe(arrays).half().cpu().numpy()
+        feats = describe_crops(describe, arrays, a.crops).half().cpu().numpy()
         if features is None:
             shape = (len(tiles), feats.shape[1], feats.shape[2])
             features = np.lib.format.open_memmap(
@@ -61,6 +89,7 @@ def main() -> None:
             "shape": list(features.shape),
             "model": a.model,
             "input_size": a.input_size,
+            "crops": a.crops,
         },
     )
     print(f"écrit : {target} ({features.nbytes / 1e9:.1f} Go)")
