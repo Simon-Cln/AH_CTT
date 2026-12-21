@@ -47,7 +47,7 @@ def test_baseline_then_evaluation(env, dataset, method, capsys):
 
     assert eval_cli.main(["baseline", *common, "--method", method]) == 0
     assert eval_cli.main(["run", *common, *run_args(root, method)]) == 0
-    assert "corrosion retrouvée" in capsys.readouterr().out
+    assert "défauts retrouvés" in capsys.readouterr().out
 
     split_id = read_json(root / "splits" / "current.json")["split_id"]
     target = root / "processed" / "evaluations" / f"{method}-{split_id}"
@@ -56,7 +56,8 @@ def test_baseline_then_evaluation(env, dataset, method, capsys):
     assert result["split"]["split_id"] == split_id
     # 7 défauts dans le jeu synthétique ; les 3 de F_1 sont dans un lot sans tuile saine
     # (annotation incomplète), donc non évaluable.
-    assert sum(c["n_defects"] for c in result["classes"]) == 4
+    assert result["classes"][0]["group"] == "tous" and result["classes"][0]["n_defects"] == 4
+    assert result["main"][0]["n_excluded"] == 3
     assert sum("non évaluable" in w for w in result["warnings"]) == 1
     assert (target / "report.md").read_text(encoding="utf-8").startswith(f"# Évaluation : {method}")
 
@@ -138,3 +139,13 @@ def test_localized_measure_through_the_command(env, capsys):
     assert (target / "results.json").read_bytes() == before
     assert eval_cli.main(["run", *common, *args, "--tolerance", "-1"]) == 2
     assert eval_cli.main(["run", *common, *run_args(root, "random"), "--points", "absent.csv"]) == 2
+
+
+def test_main_group_option(env, capsys):
+    root, common = env
+    assert eval_cli.main(["baseline", *common, "--method", "random"]) == 0
+    args = run_args(root, "random")
+    assert eval_cli.main(["run", *common, *args, "--main-group", "corrosion"]) == 0
+    assert "défauts « corrosion » retrouvés" in capsys.readouterr().out
+    assert eval_cli.main(["run", *common, *args, "--main-group", "rouille", "--force"]) == 2
+    assert "rouille" in capsys.readouterr().err

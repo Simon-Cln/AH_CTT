@@ -100,6 +100,12 @@ def main() -> None:
     p.add_argument("--splits-dir", default="splits")
     p.add_argument("--features", default="dinov2-s14-448")
     p.add_argument(
+        "--target",
+        choices=["corrosion", "all"],
+        default="corrosion",
+        help="défauts servant d'exemples positifs : la corrosion seule, ou tous les types",
+    )
+    p.add_argument(
         "--positives",
         choices=["boxes", "polygons"],
         default="boxes",
@@ -130,7 +136,7 @@ def main() -> None:
     tiles = {t["tile_id"]: t for t in io.read_csv(out / "tiles.csv")}
     links = defaultdict(list)
     for link in io.read_csv(out / "tile_defects.csv"):
-        if group_of(link["label"]) == "corrosion":
+        if a.target == "all" or group_of(link["label"]) == "corrosion":
             links[link["tile_id"]].append(link)
 
     contours = {}
@@ -191,7 +197,8 @@ def main() -> None:
     w_all = torch.tensor(ws, dtype=torch.float32)
     f_all = torch.tensor(np.array(fs))
     print(
-        f"exemples : {int(y_all.sum())} cases de corrosion, {int((y_all == 0).sum())} cases saines",
+        f"exemples : {int(y_all.sum())} cases de défaut, {int((y_all == 0).sum())} cases sans "
+        "annotation",
         flush=True,
     )
 
@@ -245,6 +252,7 @@ def main() -> None:
         "steps": a.steps,
         "top_fraction": a.top_fraction,
         "points_per_tile": a.points_per_tile,
+        "target": a.target,
         "positives": a.positives,
         "weighting": a.weighting,
         "training": "cases sur défauts de corrosion annotés et cases de tuiles saines, autres lots",

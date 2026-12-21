@@ -45,7 +45,11 @@ def test_effectives_match_the_data_foundation(method):
     assert all(f["evaluable"] for f in result["folds"])
     measured = Counter({c["group"]: c["n_defects"] for c in result["classes"]})
     excluded = Counter(result["excluded"]["n_defects"])
+    total = measured.pop("tous") + excluded.pop("tous")
     assert measured + excluded == expected  # SC-003 de 003 : rien n'est perdu en silence
+    assert total == sum(expected.values())  # 005 : le groupe « tous » est la somme des types
+    assert result["protocol"]["main_group"] == "tous"
+    assert result["main"][0]["n_defects"] + result["main"][0]["n_excluded"] == total
     assert sum(e["n_defects"] for e in result["excluded"]["scans"]) == sum(excluded.values())
     status = Counter(t["status"] for t in read_csv(OUT / "tiles.csv"))
     assert sum(s["n_healthy"] for s in result["scans"]) == status["healthy"]

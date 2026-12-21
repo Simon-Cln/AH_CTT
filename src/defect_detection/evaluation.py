@@ -18,7 +18,7 @@ DEFAULT_FA_RATES = [0.01, 0.05]
 MIN_DEFECTS = 5
 MIN_HEALTHY = 100  # tuiles saines minimales pour qu'un scan soit mesurable
 TOLERANCE = 32.0  # élargissement des boîtes de défaut pour la mesure localisée, en pixels
-ALL = "tous"  # groupe « n'importe quel défaut », pour la séparation globale
+ALL = "tous"  # groupe « n'importe quel défaut » : mesure principale par défaut
 _METHOD_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
@@ -143,6 +143,7 @@ def evaluate(
     reactions: list[dict] | None = None,
     boxes: dict[str, list[float]] | None = None,
     tolerance: float = TOLERANCE,
+    main_group: str = ALL,
 ) -> dict:
     """Résultat complet d'une évaluation (voir data-model.md de 002, 003 et 004). N'écrit rien.
 
@@ -152,10 +153,13 @@ def evaluate(
     Avec `reactions` (réactions localisées) et `boxes` (boîte de chaque défaut dans le repère du
     scan), le résultat contient aussi la mesure localisée : un défaut n'est retrouvé que si une
     réaction au-dessus du seuil tombe sur lui, à `tolerance` pixels près.
+
+    `main_group` désigne le groupe de la mesure principale : `tous` (tous les défauts, sans
+    distinction de type) par défaut, ou un groupe de classes comme `corrosion`.
     """
     fa_rates = sorted(set(fa_rates or DEFAULT_FA_RATES))
     if any(not 0 < r <= 1 for r in fa_rates):
-        raise UsageError("les taux de fausses alarmes doivent être dans ]0, 1]")
+        raise UsageError("les taux doivent être dans ]0, 1]")
     if isinstance(min_healthy, bool) or not isinstance(min_healthy, int) or min_healthy < 1:
         raise UsageError("le minimum de tuiles saines doit être un entier supérieur ou égal à 1")
     validate_declaration(declaration, split["split_id"])
@@ -206,6 +210,16 @@ def evaluate(
         d["fold"] = folds_of_panel[d["panel"]]
 
     all_groups = sorted({d["group"] for d in defects.values()}, key=lambda g: (g != "corrosion", g))
+    report_groups = [ALL, *all_groups]  # « tous » d'abord, puis le détail par type
+    if main_group not in report_groups:
+        raise UsageError(
+            f"groupe principal « {main_group} » absent des données ; "
+            f"groupes possibles : {', '.join(report_groups)}"
+        )
+
+    def in_group(d: dict, g: str) -> bool:
+        return g == ALL or d["group"] == g
+
     warnings: list[str] = []
 
     # Par scan : mesurable ou non, seuils, fausses alarmes, séparation globale.
@@ -242,18 +256,18 @@ def evaluate(
                 "n_defective": n_defective[scan],
                 "measurable": ok,
                 "n_defects": {
-                    g: sum(d["scan"] == scan and d["group"] == g for d in defects.values())
-                    for g in all_groups
+                    g: sum(d["scan"] == scan and in_group(d, g) for d in defects.values())
+                    for g in report_groups
                 },
                 "found": {
                     g: [
                         sum(
-                            d["scan"] == scan and d["group"] == g and d["best"] > cuts[(scan, r)]
+                            d["scan"] == scan and in_group(d, g) and d["best"] > cuts[(scan, r)]
                             for d in defects.values()
                         )
                         for r in fa_rates
                     ]
-                    for g in all_groups
+                    for g in report_groups
                 }
                 if ok
                 else {},
@@ -272,11 +286,11 @@ def evaluate(
             {"acquisition_id": scan, "n_healthy": len(healthy_of[scan]), "n_defects": n}
         )
         warnings.append(
-            f"scan {scan} non mesurable ({len(healthy_of[scan])} tuiles saines, minimum "
+            f"scan {scan} non mesurable ({len(healthy_of[scan])} tuiles sans annotation, minimum "
             f"{min_healthy}) : {n} défauts écartés"
         )
     excluded = {
-        "n_defects": {g: sum(d["group"] == g for d in dropped) for g in all_groups},
+        "n_defects": {g: sum(in_group(d, g) for d in dropped) for g in report_groups},
         "scans": excluded_scans,
     }
 
@@ -292,8 +306,8 @@ def evaluate(
             n_alarm = sum(alarms[(s, rate)] for s in mine)
             if mine and rate in fa_rates and any(rate * len(healthy_of[s]) < 1 for s in mine):
                 warnings.append(
-                    f"lot {k}, taux {rate:g} : moins d'une fausse alarme autorisée dans au moins "
-                    "un scan ; le taux atteint est inférieur au taux demandé"
+                    f"lot {k}, taux {rate:g} : moins d'une tuile signalée autorisée dans au moins "
+                    "un scan ; la part atteinte est inférieure à la part demandée"
                 )
             points.append(
                 {
@@ -325,8 +339,8 @@ def evaluate(
     def build_classes(found, warn: bool) -> list[dict]:
         """Mesures par groupe de classes, pour une règle « défaut retrouvé » donnée."""
         classes = []
-        for g in all_groups:
-            mine = [d for d in kept if d["group"] == g]
+        for g in report_groups:
+            mine = [d for d in kept if in_group(d, g)]
             panels = sorted({d["panel"] for d in mine})
             by_rate, by_fold_out = [], []
             for rate in rates:
@@ -392,28 +406,27 @@ def evaluate(
         return classes
 
     def main_of(classes: list[dict]) -> list[dict]:
-        corrosion = next((c for c in classes if c["group"] == "corrosion"), None)
+        chosen = next(c for c in classes if c["group"] == main_group)
         return [
             {
                 **r,
-                "n_defects": corrosion["n_defects"],
-                "n_panels": corrosion["n_panels"],
-                "n_excluded": excluded["n_defects"].get("corrosion", 0),
+                "n_defects": chosen["n_defects"],
+                "n_panels": chosen["n_panels"],
+                "n_excluded": excluded["n_defects"][main_group],
             }
-            for r in (corrosion["by_rate"] if corrosion else [])
+            for r in chosen["by_rate"]
             if r["fa_rate"] in fa_rates
         ]
 
     classes = build_classes(lambda d, rate: d["best"] > cuts[(d["scan"], rate)], True)
 
-    corrosion = next((c for c in classes if c["group"] == "corrosion"), None)
-    if corrosion is None or corrosion["n_defects"] == 0:
-        warnings.append("aucun défaut de corrosion mesurable")
+    chosen = next(c for c in classes if c["group"] == main_group)
+    label = "défaut" if main_group == ALL else f"défaut du groupe {main_group}"
+    if chosen["n_defects"] == 0:
+        warnings.append(f"aucun {label} mesurable")
     else:
-        empty = sorted({b["fold"] for b in corrosion["by_fold"] if b["n_defects"] == 0})
-        warnings += [
-            f"lot {k} sans défaut de corrosion mesurable : exclu de la moyenne" for k in empty
-        ]
+        empty = sorted({b["fold"] for b in chosen["by_fold"] if b["n_defects"] == 0})
+        warnings += [f"lot {k} sans {label} mesurable : exclu de la moyenne" for k in empty]
     main = main_of(classes)
 
     # Mesure localisée (004) : un défaut n'est retrouvé que si une réaction tombe sur lui.
@@ -503,13 +516,13 @@ def evaluate(
                         g: [
                             sum(
                                 d["scan"] == scan
-                                and d["group"] == g
+                                and in_group(d, g)
                                 and d["best_loc"] > loc_cuts[(scan, r)]
                                 for d in kept
                             )
                             for r in fa_rates
                         ]
-                        for g in all_groups
+                        for g in report_groups
                     },
                 }
                 for scan in sorted(measurable)
@@ -525,13 +538,14 @@ def evaluate(
             "curve_rates": CURVE_RATES,
             "min_defects": MIN_DEFECTS,
             "min_healthy": min_healthy,
+            "main_group": main_group,
             **({"tolerance": float(tolerance)} if reactions is not None else {}),
             "conventions": [
                 "un défaut est retrouvé si une tuile qui le touche dépasse le seuil de son scan",
-                "le seuil est déterminé par scan, sur les tuiles saines du scan évalué",
-                "les défauts des scans sans assez de tuiles saines sont écartés et décomptés",
+                "le seuil est déterminé par scan, sur les tuiles sans annotation du scan évalué",
+                "les défauts des scans sans assez de tuiles sans annotation sont écartés",
                 "les défauts sont comptés par acquisition",
-                "les fausses alarmes sont comptées en tuiles",
+                "une tuile sans annotation signalée n'est pas forcément une erreur",
                 "les tuiles non vérifiées et hors pièce ne sont pas mesurées",
             ],
         },

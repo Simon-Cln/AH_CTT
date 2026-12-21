@@ -1,8 +1,15 @@
-"""Rapport lisible d'un résultat d'évaluation."""
+"""Rapport lisible d'un résultat d'évaluation.
+
+Vocabulaire : une tuile « sans annotation » n'a aucun défaut annoté. L'annotation ne couvrant
+que les plus gros défauts, une telle tuile signalée par le détecteur n'est ni une erreur avérée
+ni un défaut avéré : le rapport parle de « tuiles sans annotation signalées ».
+"""
 
 import json
 
 from .evaluation import ALL
+
+RATE = "Tuiles sans annotation signalées"
 
 
 def _pct(x) -> str:
@@ -25,7 +32,10 @@ def build_eval_report(result: dict) -> str:
     decl = result["declaration"]
     split = result["split"]
     fa_rates = result["protocol"]["fa_rates"]
+    group = result["protocol"]["main_group"]
     classes = {c["group"]: c for c in result["classes"]}
+    chosen = classes[group]
+    what = "tous types confondus" if group == ALL else f"groupe {group}"
     out = [f"# Évaluation : {decl['method']}", ""]
     out += [
         f"Découpage `{split['split_id']}` ({split['n_folds']} lots, par panneau entier). "
@@ -33,42 +43,40 @@ def build_eval_report(result: dict) -> str:
         "",
     ]
 
-    out += ["## Mesure principale : défauts de corrosion retrouvés", ""]
-    if result["main"]:
-        out += _table(
+    out += [f"## Mesure principale : défauts retrouvés, {what}", ""]
+    out += _table(
+        [
+            RATE,
+            "Défauts retrouvés",
+            "Part (total)",
+            "Moyenne ± écart entre lots",
+            "Lots",
+            "Panneaux",
+            "Écartés",
+        ],
+        [
             [
-                "Taux de fausses alarmes",
-                "Retrouvés",
-                "Part (total)",
-                "Moyenne ± écart entre lots",
-                "Lots",
-                "Panneaux",
-                "Écartés",
-            ],
-            [
-                [
-                    _pct(m["fa_rate"]),
-                    f"{m['found']} / {m['n_defects']}",
-                    _pct(m["recall"]),
-                    _spread(m["mean"], m["std"]),
-                    m["n_folds"],
-                    m["n_panels"],
-                    m["n_excluded"],
-                ]
-                for m in result["main"]
-            ],
-        )
-    else:
-        out += ["Aucun défaut de corrosion à évaluer.", ""]
+                _pct(m["fa_rate"]),
+                f"{m['found']} / {m['n_defects']}",
+                _pct(m["recall"]),
+                _spread(m["mean"], m["std"]),
+                m["n_folds"],
+                m["n_panels"],
+                m["n_excluded"],
+            ]
+            for m in result["main"]
+        ],
+    )
     out += [
-        "Chaque chiffre est un point de la courbe : le seuil est déterminé scan par scan, sur les "
-        "tuiles saines du scan évalué, pas fixé à l'avance. Les défauts sont comptés par "
-        "acquisition. « Écartés » : défauts de corrosion dont le scan n'a pas assez de tuiles "
-        "saines pour être mesuré.",
+        "Lecture : en acceptant que le détecteur signale telle part des tuiles sans défaut "
+        "annoté, il retrouve telle part des défauts connus. Le seuil est déterminé scan par "
+        "scan, sur les tuiles sans annotation du scan évalué. Les défauts sont comptés par "
+        "acquisition. « Écartés » : défauts dont le scan n'a pas assez de tuiles sans annotation "
+        "pour être mesuré.",
         "",
-        "Une « fausse alarme » est une alarme sur une tuile sans défaut annoté. L'annotation ne "
-        "couvre que les plus gros défauts visibles : une partie de ces alarmes tombe sur de vrais "
-        "défauts non annotés, et le taux de fausses alarmes est donc un majorant.",
+        "Une tuile sans annotation signalée n'est pas forcément une erreur : l'annotation ne "
+        "couvre que les plus gros défauts visibles, et personne n'a certifié le reste. Ce taux "
+        "mesure la part de surface à regarder, pas un taux d'erreur.",
         "",
     ]
 
@@ -77,12 +85,7 @@ def build_eval_report(result: dict) -> str:
     if local:
         by_rate = {m["fa_rate"]: m for m in local["main"]}
         out += _table(
-            [
-                "Taux de fausses alarmes",
-                "Par tuile",
-                "Localisée",
-                "Localisée : moyenne ± écart entre lots",
-            ],
+            [RATE, "Par tuile", "Localisée", "Localisée : moyenne ± écart entre lots"],
             [
                 [
                     _pct(m["fa_rate"]),
@@ -95,11 +98,11 @@ def build_eval_report(result: dict) -> str:
             ],
         )
         out += [
-            "Par tuile : le défaut est retrouvé si une tuile qui le touche est en alarme. "
+            "Par tuile : le défaut est retrouvé si une tuile qui le touche est signalée. "
             "Localisée : il faut qu'une réaction du détecteur tombe sur le défaut, à "
-            f"{local['tolerance']:g} px près. Les deux mesures sont lues au même taux de fausses "
-            f"alarmes. {local['n_points']} réactions prises en compte, {local['n_ignored']} "
-            "ignorées. Les défauts annotés par un rectangle large sont plus faciles à toucher.",
+            f"{local['tolerance']:g} px près. Les deux mesures sont lues à la même part de tuiles "
+            f"sans annotation signalées. {local['n_points']} réactions prises en compte, "
+            f"{local['n_ignored']} ignorées.",
             "",
         ]
     else:
@@ -110,18 +113,13 @@ def build_eval_report(result: dict) -> str:
         out += [f"- {w}" for w in result["warnings"]] + [""]
 
     out += ["## Par lot", ""]
-    corrosion = classes.get("corrosion")
     rows = []
     for f in result["folds"]:
         points = {p["fa_rate"]: p for p in f["operating_points"]}
         for rate in fa_rates:
             p = points[rate]
             b = next(
-                (
-                    x
-                    for x in (corrosion["by_fold"] if corrosion else [])
-                    if x["fold"] == f["fold"] and x["fa_rate"] == rate
-                ),
+                (x for x in chosen["by_fold"] if x["fold"] == f["fold"] and x["fa_rate"] == rate),
                 None,
             )
             rows.append(
@@ -139,11 +137,11 @@ def build_eval_report(result: dict) -> str:
         [
             "Lot",
             "Panneaux",
-            "Taux demandé",
-            "Corrosion retrouvée",
+            "Part demandée",
+            "Défauts retrouvés",
             "Part",
-            "Tuiles saines",
-            "Fausses alarmes (taux atteint)",
+            "Tuiles sans annotation",
+            "dont signalées (part atteinte)",
         ],
         rows,
     )
@@ -153,51 +151,53 @@ def build_eval_report(result: dict) -> str:
         [
             "Scan",
             "Lot",
-            "Tuiles saines",
-            "Défauts de corrosion",
+            "Tuiles sans annotation",
+            "Défauts",
             *[f"Retrouvés à {_pct(r)}" for r in fa_rates],
-            "Séparation (corrosion)",
+            "Séparation",
         ],
         [
             [
                 sc["acquisition_id"],
                 sc["fold"],
                 sc["n_healthy"],
-                sc["n_defects"].get("corrosion", 0),
+                sc["n_defects"].get(group, 0),
                 *(
-                    sc["found"].get("corrosion", ["—"] * len(fa_rates))
+                    sc["found"].get(group, ["—"] * len(fa_rates))
                     if sc["measurable"]
                     else ["non mesurable"] * len(fa_rates)
                 ),
-                "—" if sc["auroc"].get("corrosion") is None else f"{sc['auroc']['corrosion']:.3f}",
+                "—" if sc["auroc"].get(group) is None else f"{sc['auroc'][group]:.3f}",
             ]
             for sc in result["scans"]
-            if sc["n_healthy"] or sum(sc["n_defects"].values())
+            if sc["n_healthy"] or sc["n_defects"].get(ALL, 0)
         ],
     )
 
     out += ["## Défauts écartés de la mesure", ""]
     if result["excluded"]["scans"]:
         out += _table(
-            ["Scan", "Tuiles saines", "Défauts écartés"],
+            ["Scan", "Tuiles sans annotation", "Défauts écartés"],
             [
                 [e["acquisition_id"], e["n_healthy"], e["n_defects"]]
                 for e in result["excluded"]["scans"]
             ],
         )
+        detail = ", ".join(
+            f"{n} {g}" for g, n in result["excluded"]["n_defects"].items() if n and g != ALL
+        )
         out += [
-            "Par classe : "
-            + ", ".join(f"{n} {g}" for g, n in result["excluded"]["n_defects"].items() if n)
-            + ". Sans tuile saine du même scan, il n'existe pas de seuil légitime.",
+            f"Par type : {detail}. Sans tuile sans annotation sur le même scan, il n'existe pas "
+            "de seuil légitime.",
             "",
         ]
     else:
         out += ["Aucun.", ""]
 
-    if corrosion and corrosion["by_panel"]:
-        out += ["## Corrosion par panneau", ""]
+    if chosen["by_panel"]:
+        out += ["## Par panneau", ""]
         out += _table(
-            ["Panneau", "Lot", "Taux demandé", "Retrouvés", "Part"],
+            ["Panneau", "Lot", "Part demandée", "Défauts retrouvés", "Part"],
             [
                 [
                     b["panel_id"],
@@ -206,13 +206,15 @@ def build_eval_report(result: dict) -> str:
                     f"{b['found']} / {b['n_defects']}",
                     _pct(b["recall"]),
                 ]
-                for b in corrosion["by_panel"]
+                for b in chosen["by_panel"]
             ],
         )
 
-    out += ["## Toutes les classes", ""]
+    out += ["## Détail par type de défaut", ""]
     rows = []
     for c in result["classes"]:
+        if c["group"] == ALL:
+            continue
         for r in c["by_rate"]:
             if r["fa_rate"] in fa_rates:
                 rows.append(
@@ -225,25 +227,24 @@ def build_eval_report(result: dict) -> str:
                         "effectif faible, non concluant" if c["low_count"] else "",
                     ]
                 )
-    out += _table(["Classe", "Taux demandé", "Retrouvés", "Part", "Panneaux", "Remarque"], rows)
+    out += _table(["Type", "Part demandée", "Retrouvés", "Part", "Panneaux", "Remarque"], rows)
 
-    out += ["## Courbe : corrosion retrouvée selon le taux de fausses alarmes", ""]
-    if corrosion:
-        out += _table(
-            ["Taux de fausses alarmes", "Retrouvés", "Part (total)", "Moyenne ± écart entre lots"],
+    out += ["## Courbe : défauts retrouvés selon la part de tuiles signalées", ""]
+    out += _table(
+        [RATE, "Défauts retrouvés", "Part (total)", "Moyenne ± écart entre lots"],
+        [
             [
-                [
-                    _pct(r["fa_rate"]),
-                    f"{r['found']} / {corrosion['n_defects']}",
-                    _pct(r["recall"]),
-                    _spread(r["mean"], r["std"]),
-                ]
-                for r in corrosion["by_rate"]
-            ],
-        )
+                _pct(r["fa_rate"]),
+                f"{r['found']} / {chosen['n_defects']}",
+                _pct(r["recall"]),
+                _spread(r["mean"], r["std"]),
+            ]
+            for r in chosen["by_rate"]
+        ],
+    )
 
     out += ["## Séparation globale par lot (aire sous la courbe ROC, tuiles)", ""]
-    groups = [c["group"] for c in result["classes"]] + [ALL]
+    groups = [c["group"] for c in result["classes"]]
     out += _table(
         ["Lot", *groups],
         [

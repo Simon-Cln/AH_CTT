@@ -18,6 +18,7 @@ from defect_detection.io import UsageError
 def run(fn, rates=None, tiles_links=None, declaration=None, rows=None, **kwargs):
     tiles, links = tiles_links or eval_case()
     rows = eval_scores(tiles, fn) if rows is None else rows
+    kwargs.setdefault("main_group", "corrosion")  # tests historiques ; « tous » est testé à part
     return evaluate(
         tiles, links, EVAL_SPLIT, rows, declaration or EVAL_DECLARATION, rates, **kwargs
     )
@@ -226,14 +227,14 @@ def test_scan_detail_is_reported():
     s = run(perfect)["scans"][0]
     assert (s["acquisition_id"], s["panel_id"], s["fold"]) == ("A_1-01", "A_1", 0)
     assert (s["n_healthy"], s["n_defective"], s["measurable"]) == (100, 4, True)
-    assert s["n_defects"] == {"corrosion": 2, "dark_spots": 0, "scratch": 1}
+    assert s["n_defects"] == {"tous": 3, "corrosion": 2, "dark_spots": 0, "scratch": 1}
     assert at(s["operating_points"], 0.05)["false_alarms"] == 5
 
 
 def test_scan_without_healthy_tiles_is_set_aside():
     result = run(two_scans, tiles_links=eval_case(extra_scan=0))
     assert result["excluded"] == {
-        "n_defects": {"corrosion": 1, "dark_spots": 0, "scratch": 0},
+        "n_defects": {"tous": 1, "corrosion": 1, "dark_spots": 0, "scratch": 0},
         "scans": [{"acquisition_id": "A_1-02", "n_healthy": 0, "n_defects": 1}],
     }
     assert all(m["n_excluded"] == 1 and m["n_defects"] == 4 for m in result["main"])
@@ -252,8 +253,12 @@ def test_scan_below_the_minimum_is_not_measurable():
 
 def test_measured_plus_excluded_is_every_defect():
     result = run(two_scans, tiles_links=eval_case(extra_scan=0))
-    measured = sum(c["n_defects"] for c in result["classes"])
-    assert measured + sum(result["excluded"]["n_defects"].values()) == 7
+    types = [c for c in result["classes"] if c["group"] != "tous"]
+    by_type = sum(c["n_defects"] for c in types) + sum(
+        n for g, n in result["excluded"]["n_defects"].items() if g != "tous"
+    )
+    everything = result["classes"][0]["n_defects"] + result["excluded"]["n_defects"]["tous"]
+    assert by_type == everything == 7
 
 
 def test_fold_without_measurable_scan_is_not_evaluated():
@@ -268,7 +273,7 @@ def test_fold_without_measurable_scan_is_not_evaluated():
 
 def test_too_few_healthy_tiles_for_one_alarm_is_flagged():
     result = run(perfect, tiles_links=eval_case(n_healthy=50), min_healthy=10)
-    assert any("moins d'une fausse alarme autorisée" in w for w in result["warnings"])
+    assert any("moins d'une tuile signalée autorisée" in w for w in result["warnings"])
     assert at(result["folds"][0]["operating_points"], 0.01)["fa_achieved"] == 0.0
 
 
@@ -304,8 +309,9 @@ def test_auroc_known_values():
 
 def test_classes_are_reported_separately_with_low_count_flag():
     result = run(perfect)
-    assert [c["group"] for c in result["classes"]] == ["corrosion", "dark_spots", "scratch"]
+    assert [c["group"] for c in result["classes"]] == ["tous", "corrosion", "dark_spots", "scratch"]
     assert [(c["n_defects"], c["low_count"]) for c in result["classes"]] == [
+        (6, False),
         (4, True),
         (1, True),
         (1, True),
@@ -531,3 +537,70 @@ def test_invalid_reactions_are_refused():
         run(perfect, reactions=good)
     with pytest.raises(UsageError, match="boîte absente.*A_1-01-d001"):
         run(perfect, reactions=good, boxes={})
+
+
+# --- Tous les défauts, sans distinction de type (005) --------------------------------
+
+
+def run_all(fn, **kwargs):
+    return run(fn, main_group="tous", **kwargs)
+
+
+def test_main_measure_counts_every_defect_by_default():
+    tiles, links = eval_case()
+    default = evaluate(tiles, links, EVAL_SPLIT, eval_scores(tiles, perfect), EVAL_DECLARATION)
+    assert default["protocol"]["main_group"] == "tous"
+    assert default == run_all(perfect)
+    assert all((m["found"], m["n_defects"], m["n_panels"]) == (6, 6, 3) for m in default["main"])
+    assert default["classes"][0]["group"] == "tous"
+
+
+def test_types_add_up_to_the_main_measure():
+    def scores(t, i):  # manque la corrosion de B_2 et la rayure de A_1
+        if t["tile_id"] in ("B_2-def-000", "A_1-def-003"):
+            return -1.0
+        return perfect(t, i)
+
+    result = run_all(scores)
+    everything, *types = result["classes"]
+    assert everything["n_defects"] == sum(c["n_defects"] for c in types) == 6
+    for rate_all, *rate_types in zip(*(c["by_rate"] for c in result["classes"]), strict=True):
+        assert rate_all["found"] == sum(r["found"] for r in rate_types)
+    assert at(result["main"], 0.05)["found"] == 4
+    for s in result["scans"]:
+        assert s["found"]["tous"] == [
+            sum(v[i] for g, v in s["found"].items() if g != "tous") for i in range(2)
+        ]
+
+
+def test_localized_main_measure_also_counts_every_defect():
+    result = localized(
+        {"A_1-def-002": [(150, 150, 10.0)], "A_1-def-003": [(150, 150, 10.0)]},
+        main_group="tous",
+    )
+    main = at(result["localized"]["main"], 0.05)
+    assert (main["found"], main["n_defects"]) == (2, 6)  # une piqûre et une rayure
+    assert loc_found(result, name="tous") == 2 and loc_found(result, name="scratch") == 1
+
+
+def test_corrosion_as_main_group_gives_the_previous_figures():
+    legacy, everything = run(perfect, main_group="corrosion"), run_all(perfect)
+    assert legacy["protocol"]["main_group"] == "corrosion"
+    assert all((m["found"], m["n_defects"]) == (4, 4) for m in legacy["main"])
+    for key in ("scans", "excluded", "folds", "classes", "split"):
+        assert legacy[key] == everything[key]
+
+
+def test_excluded_defects_follow_the_main_group():
+    case = eval_case(extra_scan=0)
+    assert run_all(perfect, tiles_links=case)["main"][0]["n_excluded"] == 1
+    tiles, links = case
+    links = [*links, {"tile_id": "A_1x-def-000", "defect_id": "A_1-02-d002", "label": "scratch"}]
+    result = run_all(perfect, tiles_links=(tiles, links))
+    assert result["main"][0]["n_excluded"] == 2
+    assert run(perfect, tiles_links=(tiles, links))["main"][0]["n_excluded"] == 1  # corrosion
+
+
+def test_unknown_main_group_is_refused():
+    with pytest.raises(UsageError, match="rouille.*tous, corrosion"):
+        run(perfect, main_group="rouille")

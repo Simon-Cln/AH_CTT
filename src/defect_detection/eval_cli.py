@@ -8,7 +8,7 @@ from pathlib import Path
 from . import io
 from .baselines import PIXEL_PARAMS, make_declaration, pixel_scores, random_scores
 from .eval_report import build_eval_report
-from .evaluation import DEFAULT_FA_RATES, MIN_HEALTHY, TOLERANCE, evaluate
+from .evaluation import ALL, DEFAULT_FA_RATES, MIN_HEALTHY, TOLERANCE, evaluate
 from .splits import current_split
 
 
@@ -31,6 +31,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--min-healthy", type=int, default=MIN_HEALTHY)
     run.add_argument("--points", default=None, help="CSV des réactions (tile_id,x,y,score)")
     run.add_argument("--tolerance", type=float, default=TOLERANCE)
+    run.add_argument("--main-group", default=ALL, help="groupe de la mesure principale")
     run.add_argument("--force", action="store_true")
     return parser
 
@@ -99,6 +100,7 @@ def cmd_run(a) -> str:
         reactions,
         boxes,
         a.tolerance,
+        a.main_group,
     )
 
     target = out / "evaluations" / f"{declaration['method']}-{split['split_id']}"
@@ -111,23 +113,23 @@ def cmd_run(a) -> str:
     target.mkdir(parents=True, exist_ok=True)
     existing.write_text(text, encoding="utf-8")
     (target / "report.md").write_text(build_eval_report(result), encoding="utf-8")
-    summary = ", ".join(
-        f"{100 * m['recall']:.1f} % à {100 * m['fa_rate']:g} % de fausses alarmes "
-        f"({m['found']}/{m['n_defects']})"
-        for m in result["main"]
-        if m["recall"] is not None
-    )
-    if result["localized"]:
-        local = ", ".join(
-            f"{100 * m['recall']:.1f} % à {100 * m['fa_rate']:g} % ({m['found']}/{m['n_defects']})"
-            for m in result["localized"]["main"]
+
+    def parts(block: list[dict]) -> str:
+        return ", ".join(
+            f"{100 * m['recall']:.1f} % pour {100 * m['fa_rate']:g} % de tuiles sans annotation "
+            f"signalées ({m['found']}/{m['n_defects']})"
+            for m in block
             if m["recall"] is not None
         )
-        summary = f"par tuile {summary} ; au bon endroit {local or 'non mesurable'}"
+
+    summary = parts(result["main"]) or "aucun défaut mesurable"
+    if result["localized"]:
+        local = parts(result["localized"]["main"]) or "non mesurable"
+        summary = f"par tuile {summary} ; au bon endroit {local}"
+    what = "défauts retrouvés" if a.main_group == ALL else f"défauts « {a.main_group} » retrouvés"
     return (
-        f"run : {declaration['method']} sur {split['split_id']}, corrosion retrouvée : "
-        f"{summary or 'aucun défaut de corrosion mesurable'} ; "
-        f"{result['excluded']['n_defects'].get('corrosion', 0)} défauts de corrosion écartés ; "
+        f"run : {declaration['method']} sur {split['split_id']}, {what} : {summary} ; "
+        f"{result['excluded']['n_defects'][a.main_group]} défauts écartés ; "
         f"rapport : {target / 'report.md'}"
     )
 
