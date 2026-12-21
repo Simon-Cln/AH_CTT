@@ -68,6 +68,7 @@ def main() -> None:
     p.add_argument("--weight-decay", type=float, default=1e-3)
     p.add_argument("--steps", type=int, default=200)
     p.add_argument("--top-fraction", type=float, default=0.01)
+    p.add_argument("--points-per-tile", type=int, default=10, help="réactions exportées par tuile")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--name", default="probe-dinov2-s14")
     a = p.parse_args()
@@ -117,6 +118,7 @@ def main() -> None:
 
     scores = {}
     weights = {}  # classifieur de chaque lot, pour les cartes de réponse
+    points = []  # réactions localisées : centre et réponse des cases les plus fortes
     k_top = max(1, round(a.top_fraction * n_cells))
     for k in range(split["n_folds"]):
         train = f_all != k
@@ -129,9 +131,18 @@ def main() -> None:
         for start in range(0, len(test), 256):
             chunk = test[start : start + 256]
             f = torch.from_numpy(np.asarray(features[chunk], dtype=np.float32))
-            top = (f @ w_raw + b_raw).topk(k_top, dim=1).values.mean(dim=1)
-            for n, s in zip(chunk, top.tolist(), strict=True):
-                scores[index["tile_ids"][n]] = round(s, 6)
+            logits = f @ w_raw + b_raw
+            top = logits.topk(k_top, dim=1).values.mean(dim=1)
+            strongest = logits.topk(a.points_per_tile, dim=1)
+            for row, (n, s) in enumerate(zip(chunk, top.tolist(), strict=True)):
+                tile_id = index["tile_ids"][n]
+                scores[tile_id] = round(s, 6)
+                cell = int(tiles[tile_id]["size"]) / grid
+                for value, c in zip(
+                    strongest.values[row].tolist(), strongest.indices[row].tolist(), strict=True
+                ):
+                    i, j = divmod(c, grid)
+                    points.append([tile_id, (j + 0.5) * cell, (i + 0.5) * cell, round(value, 6)])
         print(
             f"lot {k} : appris sur {int((y_all[train] == 1).sum())} cases de corrosion et "
             f"{int((y_all[train] == 0).sum())} saines, {len(test)} tuiles notées",
@@ -143,6 +154,7 @@ def main() -> None:
         target / "scores.csv", ["tile_id", "score"], [list(s) for s in sorted(scores.items())]
     )
     np.savez(target / "weights.npz", **weights)
+    io.write_csv(target / "points.csv", ["tile_id", "x", "y", "score"], sorted(points))
     params = {
         "features": a.features,
         "model": index["model"],
@@ -151,6 +163,7 @@ def main() -> None:
         "weight_decay": a.weight_decay,
         "steps": a.steps,
         "top_fraction": a.top_fraction,
+        "points_per_tile": a.points_per_tile,
         "training": "cases sur défauts de corrosion annotés et cases de tuiles saines, autres lots",
     }
     io.write_json(
@@ -158,7 +171,7 @@ def main() -> None:
     )
     print(
         f"uv run defects-eval run --scores {target / 'scores.csv'} "
-        f"--declaration {target / 'declaration.json'}"
+        f"--declaration {target / 'declaration.json'} --points {target / 'points.csv'}"
     )
 
 

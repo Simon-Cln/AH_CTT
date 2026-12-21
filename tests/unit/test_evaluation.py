@@ -3,7 +3,14 @@ import math
 import numpy as np
 import pytest
 
-from conftest import EVAL_DECLARATION, EVAL_SPLIT, eval_case, eval_scores
+from conftest import (
+    EVAL_BOXES,
+    EVAL_DECLARATION,
+    EVAL_SPLIT,
+    eval_case,
+    eval_points,
+    eval_scores,
+)
 from defect_detection.evaluation import CURVE_RATES, auroc, evaluate, threshold_for
 from defect_detection.io import UsageError
 
@@ -361,3 +368,166 @@ def test_unknown_duplicate_and_invalid_scores_are_refused():
 def test_bad_rates_are_refused():
     refuse("taux", rates=[0.0])
     refuse("taux", rates=[1.5])
+
+
+# --- Mesure localisée (004) ----------------------------------------------------------
+
+
+def background(t, i):
+    """Une réaction faible au centre de chaque tuile saine ; rien ailleurs."""
+    return [(500, 500, i / 1000)] if t["status"] == "healthy" else []
+
+
+def localized(extra, case=None, **kwargs):
+    """Évalue avec les réactions de fond, plus `extra` : {tuile: [(x, y, score), ...]}."""
+    tiles, links = case or eval_case()
+
+    def fn(t, i):
+        return background(t, i) + extra.get(t["tile_id"], [])
+
+    return run(
+        perfect,
+        tiles_links=(tiles, links),
+        reactions=eval_points(tiles, fn),
+        boxes=EVAL_BOXES,
+        **kwargs,
+    )
+
+
+def loc_found(result, rate=0.05, name="corrosion"):
+    c = next(c for c in result["localized"]["classes"] if c["group"] == name)
+    return at(c["by_rate"], rate)["found"]
+
+
+def test_reaction_on_the_defect_finds_it():
+    result = localized({"A_1-def-002": [(150, 150, 10.0)]})  # dans la boîte de d002
+    assert loc_found(result) == 1
+    scan = next(s for s in result["localized"]["scans"] if s["acquisition_id"] == "A_1-01")
+    assert scan["found"]["corrosion"] == [1, 1]
+
+
+def test_right_tile_wrong_place_is_found_by_tile_but_not_localized():
+    result = localized({"A_1-def-002": [(900, 900, 10.0)]})  # même tuile, coin opposé
+    assert at(group(result)["by_rate"], 0.05)["found"] == 4  # par tuile : tout est retrouvé
+    assert loc_found(result) == 0
+
+
+def test_tolerance_accepts_a_close_reaction():
+    close = {"A_1-def-002": [(80, 150, 10.0)]}  # 20 px à gauche de la boîte
+    assert loc_found(localized(close)) == 1
+    assert loc_found(localized(close, tolerance=0)) == 0
+    assert localized(close, tolerance=0)["localized"]["tolerance"] == 0.0
+
+
+def test_reaction_from_the_neighbouring_tile_counts():
+    # d001 est à cheval sur def-000 et def-001 ; la réaction vient de def-001.
+    result = localized({"A_1-def-001": [(50, 100, 10.0)]})
+    assert loc_found(result) == 1
+
+
+def test_several_reactions_on_one_defect_count_once():
+    result = localized({"A_1-def-002": [(150, 150, 10.0), (160, 160, 11.0), (170, 150, 12.0)]})
+    assert loc_found(result) == 1
+    assert result["localized"]["n_points"] == 300 + 3
+
+
+def test_localized_is_bounded_by_the_tile_measure_at_zero_tolerance():
+    rng = np.random.default_rng(3)
+    tiles, links = eval_case()
+    reactions = {
+        t["tile_id"]: [
+            (float(x), float(y), float(v))
+            for x, y, v in zip(
+                rng.uniform(0, 1024, 3), rng.uniform(0, 1024, 3), rng.random(3), strict=True
+            )
+        ]
+        for t in tiles
+    }
+    rows = [{"tile_id": t, "score": str(max(v for _, _, v in pts))} for t, pts in reactions.items()]
+    result = evaluate(
+        tiles,
+        links,
+        EVAL_SPLIT,
+        rows,
+        EVAL_DECLARATION,
+        reactions=eval_points(tiles, lambda t, i: reactions[t["tile_id"]]),
+        boxes=EVAL_BOXES,
+        tolerance=0,
+    )
+    for by_tile, local in zip(result["classes"], result["localized"]["classes"], strict=True):
+        assert local["n_defects"] == by_tile["n_defects"] and local["group"] == by_tile["group"]
+        for a_, b_ in zip(by_tile["by_rate"], local["by_rate"], strict=True):
+            assert b_["found"] <= a_["found"]
+    # même échelle de scores : mêmes seuils et mêmes fausses alarmes dans les deux mesures
+    for s in result["localized"]["scans"]:
+        ref = next(x for x in result["scans"] if x["acquisition_id"] == s["acquisition_id"])
+        assert s["operating_points"] == ref["operating_points"]
+
+
+def test_localized_false_alarms_never_exceed_the_rate():
+    result = localized({"A_1-def-002": [(150, 150, 10.0)]})
+    for s in result["localized"]["scans"]:
+        for p in s["operating_points"]:
+            assert p["fa_achieved"] <= p["fa_rate"] + 1e-9
+    assert at(result["localized"]["scans"][0]["operating_points"], 0.05)["false_alarms"] == 5
+
+
+def test_healthy_tile_without_reaction_is_never_in_alarm():
+    tiles, links = eval_case()
+
+    def half(t, i):  # une tuile saine sur deux n'a aucune réaction
+        return [(500, 500, i / 1000)] if t["status"] == "healthy" and i % 2 == 0 else []
+
+    result = run(perfect, reactions=eval_points(tiles, half), boxes=EVAL_BOXES)
+    everything = at(result["localized"]["scans"][0]["operating_points"], 1.0)
+    assert everything["false_alarms"] == 50 and everything["fa_achieved"] == 0.5
+
+
+def test_unmeasurable_scan_is_set_aside_in_both_measures():
+    result = localized({"A_1x-def-000": [(150, 150, 10.0)]}, case=eval_case(extra_scan=0))
+    assert [s["acquisition_id"] for s in result["localized"]["scans"]] == [
+        "A_1-01",
+        "B_1-01",
+        "B_2-01",
+    ]
+    assert result["localized"]["main"][0]["n_defects"] == result["main"][0]["n_defects"] == 4
+    assert result["localized"]["main"][0]["n_excluded"] == 1
+    assert result["localized"]["n_ignored"] == 1  # la réaction du scan non mesurable
+
+
+def test_reactions_on_unmeasured_tiles_are_ignored():
+    result = localized({"A_1-unv-000": [(10, 10, 99.0)], "A_1-out-000": [(10, 10, 99.0)]})
+    assert result["localized"]["n_ignored"] == 2
+    assert result["localized"]["main"] == localized({})["localized"]["main"]
+
+
+def test_without_reactions_nothing_changes():
+    plain = run(perfect)
+    assert plain["localized"] is None and "tolerance" not in plain["protocol"]
+    with_reactions = localized({})
+    for key in ("scans", "excluded", "folds", "classes", "main", "warnings", "split"):
+        assert with_reactions[key] == plain[key]
+    assert with_reactions["protocol"]["tolerance"] == 32.0
+
+
+def test_invalid_reactions_are_refused():
+    tiles, _ = eval_case()
+    good = eval_points(tiles, background)
+
+    def refuse_reactions(match, rows, **kwargs):
+        with pytest.raises(UsageError, match=match):
+            run(perfect, reactions=rows, boxes=EVAL_BOXES, **kwargs)
+
+    bad = {"tile_id": "A_1-hea-000", "x": "10", "y": "10", "score": "1"}
+    refuse_reactions("inconnue.*Z_9", [*good, {**bad, "tile_id": "Z_9-hea-000"}])
+    for field, value in (("x", "-1"), ("y", "1025"), ("x", "nan")):
+        refuse_reactions("position hors de la tuile.*A_1-hea-000", [*good, {**bad, field: value}])
+    for value in ("", "abc", None):
+        refuse_reactions("valeur invalide.*A_1-hea-000", [*good, {**bad, "score": value}])
+    refuse_reactions("non fini.*A_1-hea-000", [*good, {**bad, "score": "inf"}])
+    for tolerance in (-1, float("nan"), True):
+        refuse_reactions("tolérance", good, tolerance=tolerance)
+    with pytest.raises(UsageError, match="boîtes"):
+        run(perfect, reactions=good)
+    with pytest.raises(UsageError, match="boîte absente.*A_1-01-d001"):
+        run(perfect, reactions=good, boxes={})

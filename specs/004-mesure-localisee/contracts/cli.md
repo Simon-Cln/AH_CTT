@@ -27,6 +27,6 @@ fichier produit.
 
 ## Interface Python
 
-`evaluate(..., points=None, defects=None, tolerance=32)` : `points` est la liste des lignes du
-CSV ; `defects` associe chaque identifiant de défaut à sa boîte `[x0, y0, x1, y1]` dans le repère
+`evaluate(..., reactions=None, boxes=None, tolerance=32)` : `reactions` est la liste des lignes
+du CSV ; `boxes` associe chaque identifiant de défaut à sa boîte `[x0, y0, x1, y1]` dans le repère
 du scan. Chaque tuile doit alors porter `x`, `y` et `size`.

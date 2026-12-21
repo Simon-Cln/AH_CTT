@@ -1,4 +1,11 @@
-from conftest import EVAL_DECLARATION, EVAL_SPLIT, eval_case, eval_scores
+from conftest import (
+    EVAL_BOXES,
+    EVAL_DECLARATION,
+    EVAL_SPLIT,
+    eval_case,
+    eval_points,
+    eval_scores,
+)
 from defect_detection.eval_report import build_eval_report
 from defect_detection.evaluation import evaluate
 
@@ -59,3 +66,29 @@ def test_scans_and_excluded_defects_are_listed():
     assert "| 5.0 % | 3 / 4 | 75.0 % | 75.0 % ± 35.4 | 2 | 3 | 1 |" in text
     assert "| A_1-02 | 0 | 0 | 1 | non mesurable | non mesurable | — |" in text
     assert "| A_1-02 | 0 | 1 |" in text and "Par classe : 1 corrosion." in text
+
+
+def test_both_measures_are_shown_side_by_side():
+    text, _ = report(scores)
+    assert "Mesure localisée non demandée" in text
+
+    tiles, links = eval_case()
+
+    def reactions(t, i):
+        if t["tile_id"] == "A_1-def-002":
+            return [(150, 150, 10.0)]  # seul défaut touché au bon endroit
+        return [(500, 500, i / 1000)] if t["status"] == "healthy" else []
+
+    result = evaluate(
+        tiles,
+        links,
+        EVAL_SPLIT,
+        eval_scores(tiles, scores),
+        EVAL_DECLARATION,
+        reactions=eval_points(tiles, reactions),
+        boxes=EVAL_BOXES,
+    )
+    text = build_eval_report(result)
+    section = text.split("## Au bon endroit ?")[1].split("\n## ")[0]
+    assert "| 5.0 % | 3 / 4 (75.0 %) | 1 / 4 (25.0 %) |" in section
+    assert "à 32 px près" in section and "301 réactions prises en compte, 0 ignorées" in section

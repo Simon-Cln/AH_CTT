@@ -154,6 +154,20 @@ EVAL_DEFECTS = {
 }
 
 
+EVAL_ROW = {"healthy": 0, "defective": 2048, "unverified": 4096, "out_of_part": 6144}
+# Boîte de chaque défaut dans le repère de son scan. d001 est à cheval sur def-000 et def-001 ;
+# les autres sont dans leur tuile, de 100 à 200 px du coin de la tuile.
+EVAL_BOXES = {
+    "A_1-01-d001": [900, 2100, 1100, 2200],
+    "A_1-01-d002": [2148, 2148, 2248, 2248],
+    "A_1-01-d003": [3172, 2148, 3272, 2248],
+    "B_1-01-d001": [100, 2148, 200, 2248],
+    "B_1-01-d002": [1124, 2148, 1224, 2248],
+    "B_2-01-d001": [100, 2148, 200, 2248],
+    "A_1-02-d001": [100, 2148, 200, 2248],
+}
+
+
 def eval_case(n_healthy: int = 100, extra_scan: int | None = None):
     """Trois panneaux en deux lots : tuiles saines, avec défaut, non vérifiées, hors pièce.
 
@@ -163,12 +177,16 @@ def eval_case(n_healthy: int = 100, extra_scan: int | None = None):
     tiles = []
 
     def add(panel, scan, prefix, status, short, n):
+        # Dans chaque scan : une rangée de tuiles par statut, la tuile i en x = i x 1024.
         tiles.extend(
             {
                 "tile_id": f"{prefix}-{short}-{i:03d}",
                 "panel_id": panel,
                 "acquisition_id": scan,
                 "status": status,
+                "x": i * 1024,
+                "y": EVAL_ROW[status],
+                "size": 1024,
             }
             for i in range(n)
         )
@@ -197,3 +215,12 @@ def eval_case(n_healthy: int = 100, extra_scan: int | None = None):
 def eval_scores(tiles: list, fn) -> list:
     """Lignes de scores : `fn(tuile, rang dans son statut)` -> score."""
     return [{"tile_id": t["tile_id"], "score": str(fn(t, int(t["tile_id"][-3:])))} for t in tiles]
+
+
+def eval_points(tiles: list, fn) -> list:
+    """Lignes de réactions : `fn(tuile, rang)` -> liste de (x, y, score) dans la tuile."""
+    return [
+        {"tile_id": t["tile_id"], "x": str(x), "y": str(y), "score": str(score)}
+        for t in tiles
+        for x, y, score in fn(t, int(t["tile_id"][-3:]))
+    ]

@@ -72,6 +72,39 @@ def build_eval_report(result: dict) -> str:
         "",
     ]
 
+    out += ["## Au bon endroit ? Mesure par tuile et mesure localisée", ""]
+    local = result.get("localized")
+    if local:
+        by_rate = {m["fa_rate"]: m for m in local["main"]}
+        out += _table(
+            [
+                "Taux de fausses alarmes",
+                "Par tuile",
+                "Localisée",
+                "Localisée : moyenne ± écart entre lots",
+            ],
+            [
+                [
+                    _pct(m["fa_rate"]),
+                    f"{m['found']} / {m['n_defects']} ({_pct(m['recall'])})",
+                    f"{by_rate[m['fa_rate']]['found']} / {m['n_defects']} "
+                    f"({_pct(by_rate[m['fa_rate']]['recall'])})",
+                    _spread(by_rate[m["fa_rate"]]["mean"], by_rate[m["fa_rate"]]["std"]),
+                ]
+                for m in result["main"]
+            ],
+        )
+        out += [
+            "Par tuile : le défaut est retrouvé si une tuile qui le touche est en alarme. "
+            "Localisée : il faut qu'une réaction du détecteur tombe sur le défaut, à "
+            f"{local['tolerance']:g} px près. Les deux mesures sont lues au même taux de fausses "
+            f"alarmes. {local['n_points']} réactions prises en compte, {local['n_ignored']} "
+            "ignorées. Les défauts annotés par un rectangle large sont plus faciles à toucher.",
+            "",
+        ]
+    else:
+        out += ["Mesure localisée non demandée (aucune liste de réactions fournie).", ""]
+
     if result["warnings"]:
         out += ["## Avertissements", ""]
         out += [f"- {w}" for w in result["warnings"]] + [""]

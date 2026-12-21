@@ -17,6 +17,7 @@ CURVE_RATES = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0]
 DEFAULT_FA_RATES = [0.01, 0.05]
 MIN_DEFECTS = 5
 MIN_HEALTHY = 100  # tuiles saines minimales pour qu'un scan soit mesurable
+TOLERANCE = 32.0  # élargissement des boîtes de défaut pour la mesure localisée, en pixels
 ALL = "tous"  # groupe « n'importe quel défaut », pour la séparation globale
 _METHOD_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -139,11 +140,18 @@ def evaluate(
     declaration: dict,
     fa_rates: list[float] | None = None,
     min_healthy: int = MIN_HEALTHY,
+    reactions: list[dict] | None = None,
+    boxes: dict[str, list[float]] | None = None,
+    tolerance: float = TOLERANCE,
 ) -> dict:
-    """Résultat complet d'une évaluation (voir data-model.md de 002 et 003). N'écrit rien.
+    """Résultat complet d'une évaluation (voir data-model.md de 002, 003 et 004). N'écrit rien.
 
     Le seuil est déterminé par scan : chaque défaut est comparé aux tuiles saines du scan
     où il est annoté. Les défauts des scans non mesurables sont écartés et décomptés.
+
+    Avec `reactions` (réactions localisées) et `boxes` (boîte de chaque défaut dans le repère du
+    scan), le résultat contient aussi la mesure localisée : un défaut n'est retrouvé que si une
+    réaction au-dessus du seuil tombe sur lui, à `tolerance` pixels près.
     """
     fa_rates = sorted(set(fa_rates or DEFAULT_FA_RATES))
     if any(not 0 < r <= 1 for r in fa_rates):
@@ -160,6 +168,7 @@ def evaluate(
     scan_of_tile: dict[str, str] = {}
     panel_of_scan: dict[str, str] = {}
     healthy_of: dict[str, list[float]] = defaultdict(list)
+    healthy_ids: dict[str, list[str]] = defaultdict(list)
     n_defective: dict[str, int] = defaultdict(int)
     n_unverified = [0] * n_folds
     for t in tiles:
@@ -172,6 +181,7 @@ def evaluate(
         panel_of_scan[scan] = t["panel_id"]
         if t["status"] == "healthy":
             healthy_of[scan].append(scores[t["tile_id"]])
+            healthy_ids[scan].append(t["tile_id"])
         elif t["status"] == "defective":
             n_defective[scan] += 1
         elif t["status"] == "unverified":
@@ -184,7 +194,10 @@ def evaluate(
         tile_id = link["tile_id"]
         scan = scan_of_tile[tile_id]
         group = group_of(link["label"])
-        d = defects.setdefault(link["defect_id"], {"group": group, "scan": scan, "best": -math.inf})
+        d = defects.setdefault(
+            link["defect_id"],
+            {"id": link["defect_id"], "group": group, "scan": scan, "best": -math.inf},
+        )
         d["best"] = max(d["best"], scores[tile_id])
         tiles_of_group[(scan, group)].add(tile_id)
         tiles_of_group[(scan, ALL)].add(tile_id)
@@ -309,74 +322,89 @@ def evaluate(
         )
     evaluable_folds = [f["fold"] for f in folds_out if f["evaluable"]]
 
-    def found(defect: dict, rate: float) -> bool:
-        return defect["best"] > cuts[(defect["scan"], rate)]
-
-    classes = []
-    for g in all_groups:
-        mine = [d for d in kept if d["group"] == g]
-        panels = sorted({d["panel"] for d in mine})
-        by_rate, by_fold_out = [], []
-        for rate in rates:
-            per_fold = []
-            for k in evaluable_folds:
-                ds = [d for d in mine if d["fold"] == k]
-                n_found = sum(found(d, rate) for d in ds)
-                by_fold_out.append(
+    def build_classes(found, warn: bool) -> list[dict]:
+        """Mesures par groupe de classes, pour une règle « défaut retrouvé » donnée."""
+        classes = []
+        for g in all_groups:
+            mine = [d for d in kept if d["group"] == g]
+            panels = sorted({d["panel"] for d in mine})
+            by_rate, by_fold_out = [], []
+            for rate in rates:
+                per_fold = []
+                for k in evaluable_folds:
+                    ds = [d for d in mine if d["fold"] == k]
+                    n_found = sum(found(d, rate) for d in ds)
+                    by_fold_out.append(
+                        {
+                            "fold": k,
+                            "fa_rate": rate,
+                            "n_defects": len(ds),
+                            "found": n_found,
+                            "recall": _r(n_found / len(ds)) if ds else None,
+                        }
+                    )
+                    if ds:
+                        per_fold.append(n_found / len(ds))
+                total_found = sum(found(d, rate) for d in mine)
+                mean, std = _mean_std(per_fold)
+                by_rate.append(
                     {
-                        "fold": k,
                         "fa_rate": rate,
-                        "n_defects": len(ds),
-                        "found": n_found,
-                        "recall": _r(n_found / len(ds)) if ds else None,
+                        "found": total_found,
+                        "recall": _r(total_found / len(mine)) if mine else None,
+                        "mean": _r(mean),
+                        "std": _r(std),
+                        "n_folds": len(per_fold),
                     }
                 )
-                if ds:
-                    per_fold.append(n_found / len(ds))
-            total_found = sum(found(d, rate) for d in mine)
-            mean, std = _mean_std(per_fold)
-            by_rate.append(
+            by_panel = []
+            for rate in fa_rates:
+                for p in panels:
+                    ds = [d for d in mine if d["panel"] == p]
+                    n_found = sum(found(d, rate) for d in ds)
+                    by_panel.append(
+                        {
+                            "panel_id": p,
+                            "fold": folds_of_panel[p],
+                            "fa_rate": rate,
+                            "n_defects": len(ds),
+                            "found": n_found,
+                            "recall": _r(n_found / len(ds)),
+                        }
+                    )
+            low = len(mine) < MIN_DEFECTS or len(panels) < 2
+            if low and warn:
+                warnings.append(
+                    f"classe {g} : effectif faible ({len(mine)} défauts sur "
+                    f"{len(panels)} panneaux), chiffre non concluant"
+                )
+            classes.append(
                 {
-                    "fa_rate": rate,
-                    "found": total_found,
-                    "recall": _r(total_found / len(mine)) if mine else None,
-                    "mean": _r(mean),
-                    "std": _r(std),
-                    "n_folds": len(per_fold),
+                    "group": g,
+                    "n_defects": len(mine),
+                    "n_panels": len(panels),
+                    "low_count": low,
+                    "by_rate": by_rate,
+                    "by_fold": by_fold_out,
+                    "by_panel": by_panel,
                 }
             )
-        by_panel = []
-        for rate in fa_rates:
-            for p in panels:
-                ds = [d for d in mine if d["panel"] == p]
-                n_found = sum(found(d, rate) for d in ds)
-                by_panel.append(
-                    {
-                        "panel_id": p,
-                        "fold": folds_of_panel[p],
-                        "fa_rate": rate,
-                        "n_defects": len(ds),
-                        "found": n_found,
-                        "recall": _r(n_found / len(ds)),
-                    }
-                )
-        low = len(mine) < MIN_DEFECTS or len(panels) < 2
-        if low:
-            warnings.append(
-                f"classe {g} : effectif faible ({len(mine)} défauts sur {len(panels)} panneaux), "
-                "chiffre non concluant"
-            )
-        classes.append(
+        return classes
+
+    def main_of(classes: list[dict]) -> list[dict]:
+        corrosion = next((c for c in classes if c["group"] == "corrosion"), None)
+        return [
             {
-                "group": g,
-                "n_defects": len(mine),
-                "n_panels": len(panels),
-                "low_count": low,
-                "by_rate": by_rate,
-                "by_fold": by_fold_out,
-                "by_panel": by_panel,
+                **r,
+                "n_defects": corrosion["n_defects"],
+                "n_panels": corrosion["n_panels"],
+                "n_excluded": excluded["n_defects"].get("corrosion", 0),
             }
-        )
+            for r in (corrosion["by_rate"] if corrosion else [])
+            if r["fa_rate"] in fa_rates
+        ]
+
+    classes = build_classes(lambda d, rate: d["best"] > cuts[(d["scan"], rate)], True)
 
     corrosion = next((c for c in classes if c["group"] == "corrosion"), None)
     if corrosion is None or corrosion["n_defects"] == 0:
@@ -386,16 +414,109 @@ def evaluate(
         warnings += [
             f"lot {k} sans défaut de corrosion mesurable : exclu de la moyenne" for k in empty
         ]
-    main = [
-        {
-            **r,
-            "n_defects": corrosion["n_defects"],
-            "n_panels": corrosion["n_panels"],
-            "n_excluded": excluded["n_defects"].get("corrosion", 0),
+    main = main_of(classes)
+
+    # Mesure localisée (004) : un défaut n'est retrouvé que si une réaction tombe sur lui.
+    localized = None
+    if reactions is not None:
+        if boxes is None:
+            raise UsageError("mesure localisée : les boîtes des défauts sont requises")
+        if (
+            isinstance(tolerance, bool)
+            or not isinstance(tolerance, (int, float))
+            or not math.isfinite(tolerance)
+            or tolerance < 0
+        ):
+            raise UsageError("la tolérance doit être un nombre positif ou nul")
+        info = {t["tile_id"]: t for t in tiles}
+        tile_best: dict[str, float] = {}
+        by_scan: dict[str, list[tuple[float, float, float]]] = defaultdict(list)
+        n_ignored = 0
+        for row in reactions:
+            tile_id = row.get("tile_id")
+            t = info.get(tile_id)
+            if t is None:
+                raise UsageError(f"réactions : tuile inconnue « {tile_id} »")
+            try:
+                x, y, value = float(row.get("x")), float(row.get("y")), float(row.get("score"))
+            except (TypeError, ValueError):
+                raise UsageError(
+                    f"réactions : valeur invalide pour la tuile « {tile_id} »"
+                ) from None
+            if not math.isfinite(value):
+                raise UsageError(f"réactions : score non fini pour la tuile « {tile_id} »")
+            size = float(t["size"])
+            if not (0 <= x <= size and 0 <= y <= size):
+                raise UsageError(f"réactions : position hors de la tuile « {tile_id} »")
+            scan = t["acquisition_id"]
+            if scan not in measurable or t["status"] not in ("healthy", "defective"):
+                n_ignored += 1
+                continue
+            tile_best[tile_id] = max(tile_best.get(tile_id, -math.inf), value)
+            by_scan[scan].append((float(t["x"]) + x, float(t["y"]) + y, value))
+
+        loc_cuts: dict[tuple[str, float], float] = {}
+        loc_points: dict[str, list] = {}
+        for scan in sorted(measurable):
+            h = np.asarray([tile_best.get(t, -math.inf) for t in healthy_ids[scan]], dtype=float)
+            loc_points[scan] = []
+            for rate in rates:
+                cut, _ = threshold_for(h, rate)
+                n_alarm = int((h > cut).sum())  # une tuile sans réaction n'est jamais en alarme
+                loc_cuts[(scan, rate)] = cut
+                loc_points[scan].append(
+                    {
+                        "fa_rate": rate,
+                        "threshold": _r(cut),
+                        "false_alarms": n_alarm,
+                        "fa_achieved": _r(n_alarm / len(h)),
+                    }
+                )
+        arrays = {k: np.asarray(v, dtype=float) for k, v in by_scan.items()}
+        for d in kept:
+            if d["id"] not in boxes:
+                raise UsageError(f"mesure localisée : boîte absente pour le défaut « {d['id']} »")
+            x0, y0, x1, y1 = (float(v) for v in boxes[d["id"]])
+            pts = arrays.get(d["scan"])
+            d["best_loc"] = -math.inf
+            if pts is not None:
+                inside = (
+                    (pts[:, 0] >= x0 - tolerance)
+                    & (pts[:, 0] <= x1 + tolerance)
+                    & (pts[:, 1] >= y0 - tolerance)
+                    & (pts[:, 1] <= y1 + tolerance)
+                )
+                if inside.any():
+                    d["best_loc"] = float(pts[inside, 2].max())
+        loc_classes = build_classes(
+            lambda d, rate: d["best_loc"] > loc_cuts[(d["scan"], rate)], False
+        )
+        localized = {
+            "tolerance": float(tolerance),
+            "n_points": sum(len(v) for v in by_scan.values()),
+            "n_ignored": n_ignored,
+            "scans": [
+                {
+                    "acquisition_id": scan,
+                    "operating_points": loc_points[scan],
+                    "found": {
+                        g: [
+                            sum(
+                                d["scan"] == scan
+                                and d["group"] == g
+                                and d["best_loc"] > loc_cuts[(scan, r)]
+                                for d in kept
+                            )
+                            for r in fa_rates
+                        ]
+                        for g in all_groups
+                    },
+                }
+                for scan in sorted(measurable)
+            ],
+            "classes": loc_classes,
+            "main": main_of(loc_classes),
         }
-        for r in (corrosion["by_rate"] if corrosion else [])
-        if r["fa_rate"] in fa_rates
-    ]
 
     return {
         "declaration": declaration,
@@ -404,6 +525,7 @@ def evaluate(
             "curve_rates": CURVE_RATES,
             "min_defects": MIN_DEFECTS,
             "min_healthy": min_healthy,
+            **({"tolerance": float(tolerance)} if reactions is not None else {}),
             "conventions": [
                 "un défaut est retrouvé si une tuile qui le touche dépasse le seuil de son scan",
                 "le seuil est déterminé par scan, sur les tuiles saines du scan évalué",
@@ -423,5 +545,6 @@ def evaluate(
         "folds": folds_out,
         "classes": classes,
         "main": main,
+        "localized": localized,
         "warnings": warnings,
     }

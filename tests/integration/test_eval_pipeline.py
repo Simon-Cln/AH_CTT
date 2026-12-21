@@ -4,7 +4,7 @@ import pytest
 
 from conftest import snapshot
 from defect_detection import cli, eval_cli
-from defect_detection.io import read_json, write_json
+from defect_detection.io import read_csv, read_json, write_csv, write_json
 
 
 @pytest.fixture
@@ -109,3 +109,32 @@ def test_missing_prerequisites_exit_2(dataset, capsys):
 def test_missing_score_file_exits_2(env):
     root, common = env
     assert eval_cli.main(["run", *common, "--scores", "absent.csv", "--declaration", "x"]) == 2
+
+
+def test_localized_measure_through_the_command(env, capsys):
+    root, common = env
+    assert eval_cli.main(["baseline", *common, "--method", "random"]) == 0
+    pred = root / "processed" / "predictions" / "random"
+    scores = read_csv(pred / "scores.csv")
+    write_csv(
+        pred / "points.csv",
+        ["tile_id", "x", "y", "score"],
+        [[r["tile_id"], 5, 5, r["score"]] for r in scores],
+    )
+    args = [*run_args(root, "random"), "--points", str(pred / "points.csv")]
+    assert eval_cli.main(["run", *common, *args]) == 0
+    assert "au bon endroit" in capsys.readouterr().out
+    split_id = read_json(root / "splits" / "current.json")["split_id"]
+    target = root / "processed" / "evaluations" / f"random-{split_id}"
+    result = read_json(target / "results.json")
+    assert result["localized"]["tolerance"] == 32.0 and result["localized"]["n_points"] > 0
+    assert "## Au bon endroit ?" in (target / "report.md").read_text(encoding="utf-8")
+
+    before = (target / "results.json").read_bytes()
+    write_csv(pred / "bad.csv", ["tile_id", "x", "y", "score"], [[scores[0]["tile_id"], -3, 5, 1]])
+    bad = [*run_args(root, "random"), "--points", str(pred / "bad.csv"), "--force"]
+    assert eval_cli.main(["run", *common, *bad]) == 2
+    assert "position hors de la tuile" in capsys.readouterr().err
+    assert (target / "results.json").read_bytes() == before
+    assert eval_cli.main(["run", *common, *args, "--tolerance", "-1"]) == 2
+    assert eval_cli.main(["run", *common, *run_args(root, "random"), "--points", "absent.csv"]) == 2
