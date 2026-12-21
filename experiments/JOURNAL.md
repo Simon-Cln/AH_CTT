@@ -24,6 +24,7 @@ boîte. Même taux de fausses alarmes que la mesure par tuile.
 | Méthode | Par tuile à 1 % | Localisée à 1 % | Par tuile à 5 % | Localisée à 5 % |
 |---|---|---|---|---|
 | `probe-dinov2-s14` | 64 / 155 (41,3 %) | 49 / 155 (31,6 %) | 117 / 155 (75,5 %) | 95 / 155 (61,3 %) |
+| `probe-dinov2-s14-x2` | 68 / 155 (43,9 %) | 46 / 155 (29,7 %) | 116 / 155 (74,8 %) | 83 / 155 (53,5 %) |
 
 Lecture : environ un défaut sur cinq compté « retrouvé » par tuile l'était grâce à une réaction
 située ailleurs dans la tuile. Les rectangles larges restent faciles à toucher.
@@ -117,3 +118,36 @@ les petits défauts isolés.
 
 **Durée** : 12 min 34 s pour les descripteurs (une seule fois, 10,7 Go en cache), puis moins de
 deux minutes pour apprendre, noter et évaluer.
+
+## 2026-12-21 — `probe-dinov2-s14-x2` : le même classifieur à résolution deux fois plus fine
+
+**Idée** : vérifier si les petits défauts isolés sont manqués parce que la tuile de 1 024 px
+est réduite à 448 px. Chaque tuile est coupée en quatre morceaux de 512 px décrits séparément
+(cases de 16 px au lieu de 32). Même classifieur, mêmes réglages. Code `f4c6fc6`.
+
+**Résultat** : pas de gain.
+
+| Mesure | Résolution de base | Résolution fine |
+|---|---|---|
+| Par tuile, à 1 % | 64 / 155 (41,3 %) | 68 / 155 (43,9 %) |
+| Par tuile, à 5 % | 117 / 155 (75,5 %) | 116 / 155 (74,8 %) |
+| Localisée, à 1 % | 49 / 155 (31,6 %) | 46 / 155 (29,7 %) |
+| Localisée, à 5 % | 95 / 155 (61,3 %) | 83 / 155 (53,5 %) |
+
+Les écarts sont plus petits que la variabilité entre lots (écart-type de 14 à 34 points sur la
+mesure localisée). Scan par scan, c'est contrasté : mieux sur `F_1-01` (4 / 4 au lieu de 1 / 4)
+et `F_2-02` à 1 % (10 au lieu de 2), moins bien sur `C_5-05` et `F_3-04`.
+
+**Réserves**
+
+- La mesure localisée désavantage un peu la résolution fine : dix réponses par tuile couvrent
+  quatre fois moins de surface quand les cases sont quatre fois plus petites.
+- Les morceaux de 512 px voient moins de contexte que la tuile entière.
+
+**Conclusion** : la résolution seule n'est pas le levier. L'hypothèse « les petits défauts
+sont manqués parce que l'image est trop réduite » n'est pas confirmée. Les pistes restantes
+sont du côté des étiquettes (rectangles larges, oublis d'annotation) et du modèle (une tête qui
+dessine les défauts plutôt qu'un classifieur de cases).
+
+**Durée** : 50 min pour les descripteurs (43 Go en cache), puis une dizaine de minutes pour
+apprendre, noter et évaluer.
