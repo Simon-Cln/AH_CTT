@@ -15,21 +15,24 @@ découpage en lots et le journal des expériences.
 | Détection d'anomalies sans annotation (plus proche voisin, DINOv2) | Essayé, pas mieux que le hasard |
 | Classifieur appris sur les défauts annotés | Premier résultat net, à consolider |
 
-Part des défauts de corrosion retrouvés, en validation croisée par panneau entier, chaque
-défaut étant comparé aux tuiles saines de son propre scan (155 défauts mesurés, 51 écartés
-faute de tuiles saines sur leur scan) :
+Cadre : les zones annotées sont des défauts ; personne ne peut en certifier d'autres ; on
+cherche à trouver les défauts, sans distinguer leur type.
 
-| Méthode | À 1 % de fausses alarmes | À 5 % |
+Part des défauts connus retrouvés, en validation croisée par panneau entier, chaque défaut étant
+comparé aux tuiles sans annotation de son propre scan (206 défauts mesurés, 63 écartés faute de
+telles tuiles sur leur scan) :
+
+| Méthode | Pour 1 % de tuiles sans annotation signalées | Pour 5 % |
 |---|---|---|
-| Hasard | 5,2 % | 14,2 % |
-| Plus proche voisin sur descripteurs DINOv2 | 1,9 % | 14,8 % |
-| Classifieur linéaire sur descripteurs DINOv2 | 54,2 % | 80,6 % |
-| Le même, en exigeant une réaction au bon endroit | 38,7 % | 68,4 % |
+| Hasard | 5,8 % | 15,0 % |
+| Plus proche voisin sur descripteurs DINOv2 | 4,9 % | 19,4 % |
+| Classifieur linéaire sur descripteurs DINOv2 | 51,0 % | 79,1 % |
+| Le même, en exigeant une réaction au bon endroit | 37,4 % | 68,9 % |
 
-Le classifieur retrouve quatre grands défauts sur cinq, mais seulement un petit défaut (moins de
-100 px) sur deux. Ces chiffres viennent du meilleur de plusieurs réglages essayés sur les mêmes
-panneaux ; ils restent à confirmer sur des pièces nouvelles. Détail, vérifications et limites :
-[experiments/JOURNAL.md](experiments/JOURNAL.md).
+Une tuile sans annotation signalée n'est pas forcément une erreur : seuls les plus gros défauts
+sont annotés. Ce taux mesure la part de surface à regarder. Ces chiffres viennent du meilleur de
+plusieurs réglages essayés sur les mêmes panneaux ; ils restent à confirmer sur des pièces
+nouvelles. Détail, vérifications et limites : [experiments/JOURNAL.md](experiments/JOURNAL.md).
 
 ## Les données en bref
 
@@ -39,8 +42,7 @@ panneaux ; ils restent à confirmer sur des pièces nouvelles. Détail, vérific
 - Un nom de fichier n'identifie pas un scan : des fichiers de même nom sont parfois des scans
   différents de la même pièce. Les images sont donc regroupées par comparaison de contenu.
 - Les annotations sont très incomplètes : seuls les plus gros défauts visibles sont marqués.
-  Une tuile « saine » est une tuile sans défaut annoté ; le taux de fausses alarmes est donc un
-  majorant.
+  Une tuile sans annotation n'est donc pas forcément sans défaut.
 
 Le détail des constats est dans
 [specs/001-socle-donnees/research.md](specs/001-socle-donnees/research.md).
@@ -73,19 +75,19 @@ découpage en lots et un rapport de synthèse.
 Un détecteur fournit deux fichiers :
 
 - un CSV `tile_id,score`, où un score plus haut signifie une tuile plus suspecte, couvrant
-  toutes les tuiles saines et avec défaut ;
+  toutes les tuiles sans annotation et avec défaut ;
 - une déclaration JSON : `split_id`, `method`, `params`, `code_version`, `seed`,
   `cross_validated: true`.
 
 Le protocole refuse toute entrée incomplète ou basée sur un autre découpage, puis mesure la
-part des défauts de corrosion retrouvés à 1 % et 5 % de fausses alarmes, par scan, par panneau
-et par lot. Le seuil est déterminé scan par scan ; les défauts d'un scan sans tuile saine sont
+part des défauts connus retrouvés, tous types confondus, quand 1 % et 5 % des tuiles sans
+annotation sont signalées, par scan, par panneau et par lot. Le seuil est déterminé scan par scan ; les défauts d'un scan qui n'a pas de tuile sans annotation utilisable sont
 écartés et décomptés.
 
 Avec un troisième fichier, `--points` (CSV `tile_id,x,y,score` des endroits où le détecteur
 réagit), le protocole ajoute une mesure localisée : un défaut n'est retrouvé que si une
 réaction tombe sur lui, à 32 px près. Tout résultat se compare à la référence `random` : un défaut touche plusieurs tuiles,
-donc le hasard retrouve plus de défauts que le taux de fausses alarmes.
+donc le hasard retrouve plus de défauts que la part de tuiles signalées.
 
 ### Expériences
 

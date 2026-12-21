@@ -29,10 +29,20 @@ splits/                    découpages en lots, versionnés
 - Classes : `corrosion`, `pit_corrosion`, `dark_spots`, `scratch`, `abrasion`, `indent`, `unknown`.
 - **Les annotations sont très incomplètes** (confirmé le 2026-12-21) : l'annotateur a marqué les
   plus gros défauts visibles, pas tous. Une tuile `healthy` signifie « sans défaut annoté », pas
-  « saine ». Le taux de fausses alarmes est donc un majorant, et les exemples négatifs
+  « saine ». La part de tuiles signalées n'est donc pas un taux d'erreur, et les exemples négatifs
   d'apprentissage sont bruités. Juger si une zone est un défaut demande l'annotateur ou un
   expert métier.
 - Détail des constats : `specs/001-socle-donnees/research.md`.
+
+## Cadre fixé par l'utilisateur (2026-12-21)
+
+- Les zones annotées sont des défauts. Il n'y a pas d'expert : on ne peut pas certifier
+  d'autres défauts, et on fait avec les annotations existantes.
+- On cherche à trouver les défauts, **sans distinguer leur type**. La mesure principale porte
+  sur tous les défauts annotés (groupe `tous`) ; ne pas travailler la classification par type.
+- Ne jamais écrire « fausse alarme » ni « tuile saine » dans un rapport : dire « tuile sans
+  annotation signalée ». Les champs `fa_rate`, `false_alarms`, `healthy` gardent leur nom dans
+  les fichiers. Détail : `specs/005-tous-defauts/`.
 
 ## Règles de méthode (non négociables)
 
@@ -69,9 +79,9 @@ uv run ruff format .    # formatage
   `code_version`, `seed`, `cross_validated: true`). Depuis Python :
   `defect_detection.evaluation.evaluate`. Détail : `specs/002-protocole-evaluation/`.
 - Tout résultat se compare à la référence `random` sur le même découpage : un défaut touche
-  plusieurs tuiles, donc le hasard retrouve plus de défauts que le taux de fausses alarmes.
-- Le seuil d'évaluation est déterminé par scan : un défaut n'est comparé qu'aux tuiles saines de
-  son propre scan. Un scan sans tuile saine (aujourd'hui `F_1-03`, 51 défauts de corrosion) est
+  plusieurs tuiles, donc le hasard retrouve plus de défauts que la part de tuiles signalées.
+- Le seuil d'évaluation est déterminé par scan : un défaut n'est comparé qu'aux tuiles sans annotation
+  de son propre scan. Un scan qui n'en a pas d'utilisable (aujourd'hui `F_1-03`, 63 défauts) est
   écarté de la mesure et décompté. Détail : `specs/003-seuil-par-scan/`.
 - Mesure localisée : avec `--points` (CSV `tile_id,x,y,score`), un défaut n'est retrouvé que si
   une réaction tombe dans sa boîte à 32 px près. À donner avec la mesure par tuile, jamais

@@ -1,11 +1,31 @@
 # Journal des expériences
 
 Toutes les mesures suivent le protocole d'évaluation sur le découpage `15ec7bc4d0fb` (5 lots,
-par panneau entier). Mesure principale : part des défauts de corrosion retrouvés à 1 % et 5 % de
-fausses alarmes sur les tuiles saines. Les résultats détaillés sont dans
-`data/processed/evaluations/` (hors git).
+par panneau entier). Les résultats détaillés sont dans `data/processed/evaluations/` (hors git).
 
-## Résultats en vigueur (protocole 003 : seuil par scan)
+Cadre fixé le 2026-12-21 : les zones annotées sont des défauts ; il n'y a pas d'expert pour en
+certifier d'autres ; on cherche à trouver les défauts, sans distinguer leur type.
+
+## Résultats en vigueur (protocole 005 : tous les défauts, sans distinction de type)
+
+206 défauts mesurés sur 9 panneaux ; 63 écartés (scan `F_1-03`, sans tuile sans annotation
+utilisable). « Pour 1 % » : en acceptant que 1 % des tuiles sans annotation soient signalées.
+Une tuile sans annotation signalée n'est pas forcément une erreur.
+
+| Méthode | Par tuile, pour 1 % | Par tuile, pour 5 % | Au bon endroit, pour 1 % | Au bon endroit, pour 5 % |
+|---|---|---|---|---|
+| `random` (graine 0) | 12 / 206 (5,8 %) | 31 / 206 (15,0 %) | — | — |
+| `pixels` (taches sombres) | 4 / 206 (1,9 %) | 20 / 206 (9,7 %) | — | — |
+| `knn-dinov2-s14` | 10 / 206 (4,9 %) | 40 / 206 (19,4 %) | — | — |
+| `probe-dinov2-s14` | 84 / 206 (40,8 %) | 151 / 206 (73,3 %) | 64 / 206 (31,1 %) | 129 / 206 (62,6 %) |
+| `seghead-dinov2-s14` | 98 / 206 (47,6 %) | 161 / 206 (78,2 %) | 76 / 206 (36,9 %) | 133 / 206 (64,6 %) |
+| **`probe-dinov2-s14-eq`** (appris sur la corrosion) | **105 / 206 (51,0 %)** | **163 / 206 (79,1 %)** | **77 / 206 (37,4 %)** | **142 / 206 (68,9 %)** |
+| `probe-dinov2-s14-tous` (appris sur tous les types) | 99 / 206 (48,1 %) | 164 / 206 (79,6 %) | 77 / 206 (37,4 %) | 138 / 206 (67,0 %) |
+
+Les tableaux qui suivent, jusqu'aux entrées datées, sont ceux des protocoles précédents,
+centrés sur la corrosion. Ils sont conservés pour mémoire.
+
+## Résultats sur la corrosion seule (protocole 003 : seuil par scan)
 
 155 défauts de corrosion mesurés sur 7 panneaux ; 51 écartés (scan `F_1-03`, sans tuile saine).
 
@@ -251,3 +271,33 @@ le réglage de référence reste `probe-dinov2-s14-eq` : plus simple que la têt
 pour le même résultat (principe V).
 
 **Durée** : 4 min 30 pour apprendre et noter les cinq lots.
+
+## 2026-12-21 — `probe-dinov2-s14-tous` : apprendre sur tous les types de défauts
+
+**Idée** : aligner l'apprentissage sur le nouvel objectif. Positifs : cases de tous les défauts
+annotés (258 265 cases), et non de la seule corrosion. Même classifieur, pondération par
+défaut. Code `4d7a13b`.
+
+**Résultat** : équivalent au classifieur appris sur la corrosion seule.
+
+| Mesure, pour 5 % de tuiles sans annotation signalées | Appris sur la corrosion | Appris sur tous les types |
+|---|---|---|
+| Par tuile | 163 / 206 (79,1 %) | 164 / 206 (79,6 %) |
+| Au bon endroit | 142 / 206 (68,9 %) | 138 / 206 (67,0 %) |
+| Au bon endroit, corrosion | 106 / 155 | 98 / 155 |
+| Au bon endroit, `dark_spots` | 20 / 29 | 23 / 29 |
+| Au bon endroit, `scratch` | 7 / 12 | 8 / 12 |
+| Au bon endroit, `abrasion` | 8 / 8 | 8 / 8 |
+
+**Lecture**
+
+- Le classifieur appris sur la corrosion retrouvait déjà les autres types : pour lui, un défaut
+  ressemble à un défaut, quelle que soit l'étiquette.
+- Apprendre sur tous les types déplace un peu l'équilibre (plus de taches et de rayures, un peu
+  moins de corrosion) sans changer le total. Les écarts sont de quelques défauts, en dessous de
+  la variabilité entre lots.
+
+**Conclusion** : pas de gain mesurable, pas de perte non plus. Pour l'outil final, on apprend
+sur tous les types, parce que c'est la cible fixée et que cela utilise les 269 défauts
+annotés ; le chiffre de référence reste de l'ordre de 4 défauts connus sur 5 retrouvés par
+tuile, et 2 sur 3 au bon endroit, pour 5 % de tuiles sans annotation signalées.
