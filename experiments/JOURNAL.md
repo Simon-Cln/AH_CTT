@@ -10,6 +10,7 @@ Les résultats détaillés sont dans `data/processed/evaluations/` (hors git).
 | 2026-12-20 | `random` (graine 0) | `8bc18f3` | 11 / 206 (5,3 %) | 28 / 206 (13,6 %) | 0,45 à 0,57 |
 | 2026-12-20 | `pixels` (taches sombres) | `8bc18f3` | 0 / 206 (0,0 %) | 13 / 206 (6,3 %) | 0,61 à 0,84 |
 | 2026-12-21 | `knn-dinov2-s14` | `6b69ba4` | 2 / 206 (1,0 %) | 18 / 206 (8,7 %) | 0,44 à 0,59 |
+| 2026-12-21 | `probe-dinov2-s14` | `ab2300b` | 120 / 206 (58,3 %) | 178 / 206 (86,4 %) | 0,84 à 0,95 |
 
 ## 2026-12-21 — `knn-dinov2-s14` : plus proche voisin sur descripteurs DINOv2
 
@@ -37,3 +38,47 @@ annotés (`probe_dino.py`).
 
 **Durée** : 23 min pour la notation (mesuré) et une dizaine de minutes pour la mémoire
 (estimé d'après le débit), Mac éveillé. Le calcul se fige si le Mac se met en veille.
+
+## 2026-12-21 — `probe-dinov2-s14` : classifieur linéaire appris sur les défauts annotés
+
+**Idée** : régression logistique sur les descripteurs DINOv2 (mêmes descripteurs que ci-dessus,
+calculés une fois et mis en cache). Positifs : cases de la grille recouvertes par une boîte de
+défaut de corrosion (152 551 cases). Négatifs : 8 cases par tuile saine (101 432). Pour chaque
+lot, apprentissage sur les autres lots uniquement. Score d'une tuile = moyenne de ses 1 %
+réponses les plus fortes. Réglages fixés avant de voir les résultats.
+
+**Résultat** : 58,3 % des défauts de corrosion retrouvés à 1 % de fausses alarmes, 86,4 % à 5 %
+(moyenne entre lots 52,8 % ± 24,2 et 85,5 % ± 5,3). Le hasard donne 5,3 % et 13,6 %.
+
+**Vérifications faites avant d'y croire**
+
+- *Raccourci par style de scan ?* Non pour l'essentiel : au sein d'un même scan, la séparation
+  entre tuiles de corrosion et tuiles saines vaut 0,87 en moyenne sur 11 scans (0,69 à 0,97),
+  contre 0,58 pour le plus proche voisin et 0,52 pour le hasard.
+- *Mais le lot 1 (`F_1`) est gonflé.* Ses défauts viennent surtout de `F_1-03`, dont aucune tuile
+  n'est « saine » (annotation incomplète) ; ils sont donc comparés aux tuiles saines d'un autre
+  scan, `F_1-01`. Au sein de `F_1-01`, la séparation n'est que de 0,78, alors que le lot affiche
+  0,95. Sans le lot 1 : 74 / 151 (49,0 %) à 1 % et 126 / 151 (83,4 %) à 5 %.
+- *Que regarde le modèle ?* (carte des réponses sur `C_3-02`, lot appris sans ce panneau)
+  - Il répond sur de larges zones de surface très marquée, pas précisément sur les contours
+    annotés ; les réponses les plus fortes tombent bien sur les taches sombres.
+  - Les tuiles de corrosion les moins bien notées portent un seul petit défaut isolé : il ne
+    déclenche aucune réponse.
+  - Plusieurs fausses alarmes sont des surfaces piquées, non annotées, qui ressemblent à de la
+    corrosion ; d'autres sont des bords flous.
+
+**Conclusion** : le signal est réel et net, mais c'est un détecteur de « zone de surface
+dégradée », pas encore de défaut individuel. Il retrouve les zones densément corrodées et manque
+les petits défauts isolés.
+
+**Limites à corriger**
+
+1. Protocole : comparer les défauts d'un scan aux tuiles saines d'un autre scan fausse la
+   mesure. À corriger dans la fonctionnalité 002 (seuil par scan, ou exclusion signalée).
+2. Annotations : des zones corrodées non annotées comptent comme fausses alarmes, et les
+   rectangles larges apprennent au modèle des zones plutôt que des défauts.
+3. Résolution : une tuile de 1 024 px est réduite à 448 px ; un défaut de 34 px y occupe moins
+   d'une case.
+
+**Durée** : 12 min 34 s pour les descripteurs (une seule fois, 10,7 Go en cache), puis moins de
+deux minutes pour apprendre, noter et évaluer.
