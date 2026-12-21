@@ -23,11 +23,12 @@ faute de tuiles saines sur leur scan) :
 |---|---|---|
 | Hasard | 5,2 % | 14,2 % |
 | Plus proche voisin sur descripteurs DINOv2 | 1,9 % | 14,8 % |
-| Classifieur linéaire sur descripteurs DINOv2 | 41,3 % | 75,5 % |
-| Le même, en exigeant une réaction au bon endroit | 31,6 % | 61,3 % |
+| Classifieur linéaire sur descripteurs DINOv2 | 54,2 % | 80,6 % |
+| Le même, en exigeant une réaction au bon endroit | 38,7 % | 68,4 % |
 
-Le classifieur repère pour l'instant des zones de surface dégradée plutôt que des défauts
-individuels, et manque les petits défauts isolés. Détail, vérifications et limites :
+Le classifieur retrouve quatre grands défauts sur cinq, mais seulement un petit défaut (moins de
+100 px) sur deux. Ces chiffres viennent du meilleur de plusieurs réglages essayés sur les mêmes
+panneaux ; ils restent à confirmer sur des pièces nouvelles. Détail, vérifications et limites :
 [experiments/JOURNAL.md](experiments/JOURNAL.md).
 
 ## Les données en bref

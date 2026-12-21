@@ -25,6 +25,9 @@ boîte. Même taux de fausses alarmes que la mesure par tuile.
 |---|---|---|---|---|
 | `probe-dinov2-s14` | 64 / 155 (41,3 %) | 49 / 155 (31,6 %) | 117 / 155 (75,5 %) | 95 / 155 (61,3 %) |
 | `probe-dinov2-s14-x2` | 68 / 155 (43,9 %) | 46 / 155 (29,7 %) | 116 / 155 (74,8 %) | 83 / 155 (53,5 %) |
+| `probe-dinov2-s14-poly` | 53 / 155 (34,2 %) | 37 / 155 (23,9 %) | 119 / 155 (76,8 %) | 91 / 155 (58,7 %) |
+| `probe-dinov2-s14-x2-poly` | 71 / 155 (45,8 %) | 43 / 155 (27,7 %) | 123 / 155 (79,4 %) | 88 / 155 (56,8 %) |
+| **`probe-dinov2-s14-eq`** | **84 / 155 (54,2 %)** | **60 / 155 (38,7 %)** | **125 / 155 (80,6 %)** | **106 / 155 (68,4 %)** |
 
 Lecture : environ un défaut sur cinq compté « retrouvé » par tuile l'était grâce à une réaction
 située ailleurs dans la tuile. Les rectangles larges restent faciles à toucher.
@@ -151,3 +154,57 @@ dessine les défauts plutôt qu'un classifieur de cases).
 
 **Durée** : 50 min pour les descripteurs (43 Go en cache), puis une dizaine de minutes pour
 apprendre, noter et évaluer.
+
+## 2026-12-21 — Étiquettes : contours précis, puis poids égal par défaut
+
+Trois variantes du classifieur linéaire, code `8d3b4d5`, mêmes descripteurs en cache.
+
+### `-poly` : n'apprendre que sur les contours précis
+
+**Idée** : les rectangles seraient des annotations larges qui apprennent des zones au modèle ;
+ne garder comme positifs que les cases situées dans un polygone.
+
+**Résultat** : pas de gain (37 et 91 défauts au bon endroit à 1 % et 5 %, contre 49 et 95), ni
+à la résolution fine (43 et 88).
+
+**Pourquoi l'idée était fausse** : sur les scans mesurés, c'est l'inverse de ce que je
+supposais. Les rectangles entourent de petits défauts (72 défauts, taille médiane 95 px) et les
+polygones de grandes zones (80 défauts, taille médiane 537 px). Apprendre sur les seuls
+polygones, c'est apprendre sur les grandes zones.
+
+### Ce que le modèle de base retrouve, par taille (au bon endroit, à 5 %)
+
+| Taille du défaut | `probe-dinov2-s14` | `probe-dinov2-s14-eq` |
+|---|---|---|
+| Moins de 100 px | 24 / 49 (49 %) | 25 / 49 (51 %) |
+| 100 à 300 px | 28 / 45 (62 %) | 33 / 45 (73 %) |
+| 300 à 1 000 px | 17 / 28 (61 %) | 21 / 28 (75 %) |
+| Plus de 1 000 px | 26 / 33 (79 %) | 27 / 33 (82 %) |
+
+Le point faible est bien les petits défauts : un sur deux, contre quatre sur cinq pour les
+plus grands.
+
+### `-eq` : chaque défaut pèse autant à l'apprentissage
+
+**Idée** : avec un poids égal par case, les grandes zones écrasent les petits défauts (une zone
+de 1 000 px fournit cent fois plus de cases qu'un défaut de 100 px). On répartit un poids de 1
+entre les cases de chaque défaut.
+
+**Résultat** : le meilleur à ce jour. Au bon endroit : 60 / 155 (38,7 %) à 1 % et 106 / 155
+(68,4 %) à 5 %, contre 49 et 95. Par tuile : 84 et 125, contre 64 et 117. La moyenne entre lots
+à 5 % passe de 65,7 % ± 25,7 à 79,8 % ± 13,5 : le résultat est aussi plus régulier d'un
+panneau à l'autre.
+
+**Réserves**
+
+- Le gain au bon endroit à 5 % (+11 défauts) vient pour l'essentiel d'un seul scan, `F_3-04`
+  (22 → 29) ; ailleurs les écarts sont de un ou deux défauts, dans un sens ou dans l'autre.
+- Les petits défauts ne progressent pas (25 / 49 contre 24 / 49) : le gain porte sur les
+  défauts moyens.
+- Cette variante a été retenue après avoir vu les résultats de plusieurs autres sur les mêmes
+  panneaux. Le chiffre est donc un peu optimiste ; il devra être confirmé sur des pièces
+  nouvelles.
+
+**Conclusion** : la pondération par défaut est adoptée comme réglage de référence. Les petits
+défauts isolés restent le problème ouvert, et ni la résolution, ni le choix des étiquettes, ni
+la pondération ne l'ont réglé avec un classifieur de cases.
