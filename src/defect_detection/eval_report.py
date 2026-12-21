@@ -43,6 +43,7 @@ def build_eval_report(result: dict) -> str:
                 "Moyenne ± écart entre lots",
                 "Lots",
                 "Panneaux",
+                "Écartés",
             ],
             [
                 [
@@ -52,6 +53,7 @@ def build_eval_report(result: dict) -> str:
                     _spread(m["mean"], m["std"]),
                     m["n_folds"],
                     m["n_panels"],
+                    m["n_excluded"],
                 ]
                 for m in result["main"]
             ],
@@ -59,8 +61,10 @@ def build_eval_report(result: dict) -> str:
     else:
         out += ["Aucun défaut de corrosion à évaluer.", ""]
     out += [
-        "Chaque chiffre est un point de la courbe du lot : le seuil est déterminé sur les tuiles "
-        "saines du lot évalué, pas fixé à l'avance. Les défauts sont comptés par acquisition.",
+        "Chaque chiffre est un point de la courbe : le seuil est déterminé scan par scan, sur les "
+        "tuiles saines du scan évalué, pas fixé à l'avance. Les défauts sont comptés par "
+        "acquisition. « Écartés » : défauts de corrosion dont le scan n'a pas assez de tuiles "
+        "saines pour être mesuré.",
         "",
     ]
 
@@ -92,7 +96,6 @@ def build_eval_report(result: dict) -> str:
                     _pct(b["recall"]) if b else "—",
                     f["n_healthy"],
                     f"{p['false_alarms']} ({_pct(p['fa_achieved'])})",
-                    f"{p['unverified_alarms']} / {f['n_unverified_scored']}",
                 ]
             )
     out += _table(
@@ -104,10 +107,55 @@ def build_eval_report(result: dict) -> str:
             "Part",
             "Tuiles saines",
             "Fausses alarmes (taux atteint)",
-            "Alarmes sur tuiles non vérifiées",
         ],
         rows,
     )
+
+    out += ["## Par scan", ""]
+    out += _table(
+        [
+            "Scan",
+            "Lot",
+            "Tuiles saines",
+            "Défauts de corrosion",
+            *[f"Retrouvés à {_pct(r)}" for r in fa_rates],
+            "Séparation (corrosion)",
+        ],
+        [
+            [
+                sc["acquisition_id"],
+                sc["fold"],
+                sc["n_healthy"],
+                sc["n_defects"].get("corrosion", 0),
+                *(
+                    sc["found"].get("corrosion", ["—"] * len(fa_rates))
+                    if sc["measurable"]
+                    else ["non mesurable"] * len(fa_rates)
+                ),
+                "—" if sc["auroc"].get("corrosion") is None else f"{sc['auroc']['corrosion']:.3f}",
+            ]
+            for sc in result["scans"]
+            if sc["n_healthy"] or sum(sc["n_defects"].values())
+        ],
+    )
+
+    out += ["## Défauts écartés de la mesure", ""]
+    if result["excluded"]["scans"]:
+        out += _table(
+            ["Scan", "Tuiles saines", "Défauts écartés"],
+            [
+                [e["acquisition_id"], e["n_healthy"], e["n_defects"]]
+                for e in result["excluded"]["scans"]
+            ],
+        )
+        out += [
+            "Par classe : "
+            + ", ".join(f"{n} {g}" for g, n in result["excluded"]["n_defects"].items() if n)
+            + ". Sans tuile saine du même scan, il n'existe pas de seuil légitime.",
+            "",
+        ]
+    else:
+        out += ["Aucun.", ""]
 
     if corrosion and corrosion["by_panel"]:
         out += ["## Corrosion par panneau", ""]

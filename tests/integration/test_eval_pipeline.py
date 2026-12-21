@@ -24,7 +24,14 @@ def env(dataset):
 
 def run_args(root, method):
     pred = root / "processed" / "predictions" / method
-    return ["--scores", str(pred / "scores.csv"), "--declaration", str(pred / "declaration.json")]
+    return [
+        "--scores",
+        str(pred / "scores.csv"),
+        "--declaration",
+        str(pred / "declaration.json"),
+        "--min-healthy",
+        "10",  # le jeu synthétique a peu de tuiles par scan
+    ]
 
 
 def socle(root):

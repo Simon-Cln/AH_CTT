@@ -8,7 +8,7 @@ from pathlib import Path
 from . import io
 from .baselines import PIXEL_PARAMS, make_declaration, pixel_scores, random_scores
 from .eval_report import build_eval_report
-from .evaluation import DEFAULT_FA_RATES, evaluate
+from .evaluation import DEFAULT_FA_RATES, MIN_HEALTHY, evaluate
 from .splits import current_split
 
 
@@ -28,6 +28,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--scores", required=True)
     run.add_argument("--declaration", required=True)
     run.add_argument("--fa-rates", type=float, nargs="+", default=DEFAULT_FA_RATES)
+    run.add_argument("--min-healthy", type=int, default=MIN_HEALTHY)
     run.add_argument("--force", action="store_true")
     return parser
 
@@ -70,7 +71,8 @@ def cmd_run(a) -> str:
     if rows and not {"tile_id", "score"} <= set(rows[0]):
         raise io.UsageError("scores : colonnes « tile_id » et « score » attendues")
 
-    result = evaluate(tiles, links, split, rows, declaration, a.fa_rates)  # refuse ou calcule
+    # refuse ou calcule
+    result = evaluate(tiles, links, split, rows, declaration, a.fa_rates, a.min_healthy)
 
     target = out / "evaluations" / f"{declaration['method']}-{split['split_id']}"
     text = json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
@@ -86,10 +88,13 @@ def cmd_run(a) -> str:
         f"{100 * m['recall']:.1f} % à {100 * m['fa_rate']:g} % de fausses alarmes "
         f"({m['found']}/{m['n_defects']})"
         for m in result["main"]
+        if m["recall"] is not None
     )
     return (
         f"run : {declaration['method']} sur {split['split_id']}, corrosion retrouvée : "
-        f"{summary or 'aucun défaut de corrosion'} ; rapport : {target / 'report.md'}"
+        f"{summary or 'aucun défaut de corrosion mesurable'} ; "
+        f"{result['excluded']['n_defects'].get('corrosion', 0)} défauts de corrosion écartés ; "
+        f"rapport : {target / 'report.md'}"
     )
 
 

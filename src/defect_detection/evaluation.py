@@ -16,6 +16,7 @@ from .splits import CORROSION_LABELS
 CURVE_RATES = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0]
 DEFAULT_FA_RATES = [0.01, 0.05]
 MIN_DEFECTS = 5
+MIN_HEALTHY = 100  # tuiles saines minimales pour qu'un scan soit mesurable
 ALL = "tous"  # groupe « n'importe quel défaut », pour la séparation globale
 _METHOD_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -137,104 +138,183 @@ def evaluate(
     score_rows: list[dict],
     declaration: dict,
     fa_rates: list[float] | None = None,
+    min_healthy: int = MIN_HEALTHY,
 ) -> dict:
-    """Résultat complet d'une évaluation (voir data-model.md). N'écrit rien."""
+    """Résultat complet d'une évaluation (voir data-model.md de 002 et 003). N'écrit rien.
+
+    Le seuil est déterminé par scan : chaque défaut est comparé aux tuiles saines du scan
+    où il est annoté. Les défauts des scans non mesurables sont écartés et décomptés.
+    """
     fa_rates = sorted(set(fa_rates or DEFAULT_FA_RATES))
     if any(not 0 < r <= 1 for r in fa_rates):
         raise UsageError("les taux de fausses alarmes doivent être dans ]0, 1]")
+    if isinstance(min_healthy, bool) or not isinstance(min_healthy, int) or min_healthy < 1:
+        raise UsageError("le minimum de tuiles saines doit être un entier supérieur ou égal à 1")
     validate_declaration(declaration, split["split_id"])
     scores = parse_scores(score_rows, tiles)
     rates = sorted(set(fa_rates) | set(CURVE_RATES))
-
     folds_of_panel = split["folds"]
-    panel_of_tile = {}
-    by_fold: dict[int, dict[str, list[float]]] = {
-        k: {"healthy": [], "unverified": []} for k in range(split["n_folds"])
-    }
-    n_defective = defaultdict(int)
+    n_folds = split["n_folds"]
+
+    # Tuiles ayant un score, rangées par scan.
+    scan_of_tile: dict[str, str] = {}
+    panel_of_scan: dict[str, str] = {}
+    healthy_of: dict[str, list[float]] = defaultdict(list)
+    n_defective: dict[str, int] = defaultdict(int)
+    n_unverified = [0] * n_folds
     for t in tiles:
         if t["panel_id"] not in folds_of_panel:
             raise UsageError(f"le panneau {t['panel_id']} est absent du découpage en vigueur")
-        panel_of_tile[t["tile_id"]] = t["panel_id"]
-        k = folds_of_panel[t["panel_id"]]
-        if t["status"] == "defective":
-            n_defective[k] += 1
-        elif t["status"] in by_fold[k] and t["tile_id"] in scores:
-            by_fold[k][t["status"]].append(scores[t["tile_id"]])
+        if t["tile_id"] not in scores:
+            continue
+        scan = t["acquisition_id"]
+        scan_of_tile[t["tile_id"]] = scan
+        panel_of_scan[scan] = t["panel_id"]
+        if t["status"] == "healthy":
+            healthy_of[scan].append(scores[t["tile_id"]])
+        elif t["status"] == "defective":
+            n_defective[scan] += 1
+        elif t["status"] == "unverified":
+            n_unverified[folds_of_panel[t["panel_id"]]] += 1
 
-    # Défauts : groupe, panneau, meilleur score parmi les tuiles qu'ils touchent.
+    # Défauts : groupe, scan, meilleur score parmi les tuiles qu'ils touchent.
     defects: dict[str, dict] = {}
-    tiles_of_group: dict[tuple[int, str], set[str]] = defaultdict(set)
+    tiles_of_group: dict[tuple[str, str], set[str]] = defaultdict(set)
     for link in links:
         tile_id = link["tile_id"]
-        panel = panel_of_tile[tile_id]
-        k = folds_of_panel[panel]
+        scan = scan_of_tile[tile_id]
         group = group_of(link["label"])
-        d = defects.setdefault(
-            link["defect_id"], {"group": group, "panel": panel, "fold": k, "best": -math.inf}
-        )
+        d = defects.setdefault(link["defect_id"], {"group": group, "scan": scan, "best": -math.inf})
         d["best"] = max(d["best"], scores[tile_id])
-        tiles_of_group[(k, group)].add(tile_id)
-        tiles_of_group[(k, ALL)].add(tile_id)
+        tiles_of_group[(scan, group)].add(tile_id)
+        tiles_of_group[(scan, ALL)].add(tile_id)
+    for d in defects.values():
+        d["panel"] = panel_of_scan[d["scan"]]
+        d["fold"] = folds_of_panel[d["panel"]]
 
-    groups = sorted({d["group"] for d in defects.values()}, key=lambda g: (g != "corrosion", g))
+    all_groups = sorted({d["group"] for d in defects.values()}, key=lambda g: (g != "corrosion", g))
     warnings: list[str] = []
 
-    # Par lot : seuils, alarmes, séparation globale.
-    thresholds: dict[tuple[int, float], float] = {}
+    # Par scan : mesurable ou non, seuils, fausses alarmes, séparation globale.
+    cuts: dict[tuple[str, float], float] = {}
+    alarms: dict[tuple[str, float], int] = {}
+    scans_out = []
+    measurable: set[str] = set()
+    for scan in sorted(panel_of_scan):
+        healthy = np.asarray(healthy_of[scan], dtype=float)
+        ok = len(healthy) >= min_healthy
+        points, auc = [], dict.fromkeys([*all_groups, ALL])
+        if ok:
+            measurable.add(scan)
+            for rate in rates:
+                cut, n_alarm = threshold_for(healthy, rate)
+                cuts[(scan, rate)], alarms[(scan, rate)] = cut, n_alarm
+                points.append(
+                    {
+                        "fa_rate": rate,
+                        "threshold": _r(cut),
+                        "false_alarms": n_alarm,
+                        "fa_achieved": _r(n_alarm / len(healthy)),
+                    }
+                )
+            for g in auc:
+                positive = np.asarray([scores[t] for t in sorted(tiles_of_group[(scan, g)])])
+                auc[g] = _r(auroc(positive, healthy))
+        scans_out.append(
+            {
+                "acquisition_id": scan,
+                "panel_id": panel_of_scan[scan],
+                "fold": folds_of_panel[panel_of_scan[scan]],
+                "n_healthy": len(healthy),
+                "n_defective": n_defective[scan],
+                "measurable": ok,
+                "n_defects": {
+                    g: sum(d["scan"] == scan and d["group"] == g for d in defects.values())
+                    for g in all_groups
+                },
+                "found": {
+                    g: [
+                        sum(
+                            d["scan"] == scan and d["group"] == g and d["best"] > cuts[(scan, r)]
+                            for d in defects.values()
+                        )
+                        for r in fa_rates
+                    ]
+                    for g in all_groups
+                }
+                if ok
+                else {},
+                "operating_points": points,
+                "auroc": auc,
+            }
+        )
+
+    # Défauts écartés : ceux des scans non mesurables.
+    kept = [d for d in defects.values() if d["scan"] in measurable]
+    dropped = [d for d in defects.values() if d["scan"] not in measurable]
+    excluded_scans = []
+    for scan in sorted({d["scan"] for d in dropped}):
+        n = sum(d["scan"] == scan for d in dropped)
+        excluded_scans.append(
+            {"acquisition_id": scan, "n_healthy": len(healthy_of[scan]), "n_defects": n}
+        )
+        warnings.append(
+            f"scan {scan} non mesurable ({len(healthy_of[scan])} tuiles saines, minimum "
+            f"{min_healthy}) : {n} défauts écartés"
+        )
+    excluded = {
+        "n_defects": {g: sum(d["group"] == g for d in dropped) for g in all_groups},
+        "scans": excluded_scans,
+    }
+
+    # Par lot : somme sur ses scans mesurables.
     folds_out = []
-    for k in range(split["n_folds"]):
-        healthy = np.asarray(by_fold[k]["healthy"], dtype=float)
-        unverified = np.asarray(by_fold[k]["unverified"], dtype=float)
-        evaluable = len(healthy) > 0
-        if not evaluable:
-            warnings.append(f"lot {k} non évaluable : aucune tuile saine")
+    for k in range(n_folds):
+        mine = sorted(s for s in measurable if folds_of_panel[panel_of_scan[s]] == k)
+        n_healthy = sum(len(healthy_of[s]) for s in mine)
+        if not mine:
+            warnings.append(f"lot {k} non évaluable : aucun scan mesurable")
         points = []
         for rate in rates:
-            thr, alarms = threshold_for(healthy, rate) if evaluable else (math.inf, 0)
-            thresholds[(k, rate)] = thr
-            if evaluable and rate in fa_rates and rate * len(healthy) < 1:
+            n_alarm = sum(alarms[(s, rate)] for s in mine)
+            if mine and rate in fa_rates and any(rate * len(healthy_of[s]) < 1 for s in mine):
                 warnings.append(
-                    f"lot {k}, taux {rate:g} : moins d'une fausse alarme autorisée "
-                    f"({len(healthy)} tuiles saines) ; le taux atteint est 0"
+                    f"lot {k}, taux {rate:g} : moins d'une fausse alarme autorisée dans au moins "
+                    "un scan ; le taux atteint est inférieur au taux demandé"
                 )
             points.append(
                 {
                     "fa_rate": rate,
-                    "threshold": _r(thr),
-                    "false_alarms": alarms,
-                    "fa_achieved": _r(alarms / len(healthy)) if evaluable else None,
-                    "unverified_alarms": int((unverified > thr).sum()),
+                    "false_alarms": n_alarm,
+                    "fa_achieved": _r(n_alarm / n_healthy) if mine else None,
                 }
             )
+        by_scan = {s["acquisition_id"]: s["auroc"] for s in scans_out}
+        fold_auc = {}
+        for g in [*all_groups, ALL]:
+            values = [by_scan[s][g] for s in mine if by_scan[s][g] is not None]
+            fold_auc[g] = _r(float(np.mean(values))) if values else None
         folds_out.append(
             {
                 "fold": k,
                 "panels": sorted(p for p, f in folds_of_panel.items() if f == k),
-                "n_healthy": len(healthy),
-                "n_defective": n_defective[k],
-                "n_unverified_scored": len(unverified),
-                "evaluable": evaluable,
+                "scans": mine,
+                "n_healthy": n_healthy,
+                "n_defective": sum(n_defective[s] for s in mine),
+                "n_unverified_scored": n_unverified[k],
+                "evaluable": bool(mine),
                 "operating_points": points,
-                "auroc": {
-                    g: _r(
-                        auroc(
-                            np.asarray([scores[t] for t in sorted(tiles_of_group[(k, g)])]),
-                            healthy,
-                        )
-                    )
-                    for g in [*groups, ALL]
-                },
+                "auroc": fold_auc,
             }
         )
     evaluable_folds = [f["fold"] for f in folds_out if f["evaluable"]]
 
     def found(defect: dict, rate: float) -> bool:
-        return defect["best"] > thresholds[(defect["fold"], rate)]
+        return defect["best"] > cuts[(defect["scan"], rate)]
 
     classes = []
-    for g in groups:
-        mine = [d for d in defects.values() if d["group"] == g and d["fold"] in evaluable_folds]
+    for g in all_groups:
+        mine = [d for d in kept if d["group"] == g]
         panels = sorted({d["panel"] for d in mine})
         by_rate, by_fold_out = [], []
         for rate in rates:
@@ -299,13 +379,20 @@ def evaluate(
         )
 
     corrosion = next((c for c in classes if c["group"] == "corrosion"), None)
-    if corrosion is None:
-        warnings.append("aucun défaut de corrosion à évaluer")
+    if corrosion is None or corrosion["n_defects"] == 0:
+        warnings.append("aucun défaut de corrosion mesurable")
     else:
         empty = sorted({b["fold"] for b in corrosion["by_fold"] if b["n_defects"] == 0})
-        warnings += [f"lot {k} sans défaut de corrosion : exclu de la moyenne" for k in empty]
+        warnings += [
+            f"lot {k} sans défaut de corrosion mesurable : exclu de la moyenne" for k in empty
+        ]
     main = [
-        {**r, "n_defects": corrosion["n_defects"], "n_panels": corrosion["n_panels"]}
+        {
+            **r,
+            "n_defects": corrosion["n_defects"],
+            "n_panels": corrosion["n_panels"],
+            "n_excluded": excluded["n_defects"].get("corrosion", 0),
+        }
         for r in (corrosion["by_rate"] if corrosion else [])
         if r["fa_rate"] in fa_rates
     ]
@@ -316,20 +403,23 @@ def evaluate(
             "fa_rates": fa_rates,
             "curve_rates": CURVE_RATES,
             "min_defects": MIN_DEFECTS,
+            "min_healthy": min_healthy,
             "conventions": [
-                "un défaut est retrouvé si une tuile qui le touche dépasse le seuil",
-                "le seuil est déterminé par lot, sur les tuiles saines du lot évalué",
+                "un défaut est retrouvé si une tuile qui le touche dépasse le seuil de son scan",
+                "le seuil est déterminé par scan, sur les tuiles saines du scan évalué",
+                "les défauts des scans sans assez de tuiles saines sont écartés et décomptés",
                 "les défauts sont comptés par acquisition",
                 "les fausses alarmes sont comptées en tuiles",
-                "les tuiles non vérifiées sont comptées à part",
-                "les tuiles hors pièce sont exclues",
+                "les tuiles non vérifiées et hors pièce ne sont pas mesurées",
             ],
         },
         "split": {
             "split_id": split["split_id"],
-            "n_folds": split["n_folds"],
+            "n_folds": n_folds,
             "folds": dict(sorted(folds_of_panel.items())),
         },
+        "scans": scans_out,
+        "excluded": excluded,
         "folds": folds_out,
         "classes": classes,
         "main": main,

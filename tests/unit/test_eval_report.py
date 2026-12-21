@@ -20,8 +20,8 @@ def test_main_measure_comes_first_with_its_effectives():
     head = text.split("## Avertissements")[0]
     assert head.startswith("# Évaluation : essai")
     assert "abc123def456" in head and "abc1234" in head
-    assert "| 5.0 % | 3 / 4 | 75.0 % | 75.0 % ± 35.4 | 2 | 3 |" in head
-    assert "point de la courbe du lot" in head and "par acquisition" in head
+    assert "| 5.0 % | 3 / 4 | 75.0 % | 75.0 % ± 35.4 | 2 | 3 | 0 |" in head
+    assert "scan par scan" in head and "par acquisition" in head
 
 
 def test_every_fold_row_gives_counts():
@@ -29,7 +29,7 @@ def test_every_fold_row_gives_counts():
     section = text.split("## Par lot")[1].split("\n## ")[0]
     rows = [line for line in section.splitlines() if line.startswith("| ")][1:]
     assert len(rows) == 2 * len(result["protocol"]["fa_rates"])
-    assert "| 1 | B_1, B_2 | 5.0 % | 1 / 2 | 50.0 % | 200 | 10 (5.0 %) | 0 / 20 |" in section
+    assert "| 1 | B_1, B_2 | 5.0 % | 1 / 2 | 50.0 % | 200 | 10 (5.0 %) |" in section
 
 
 def test_other_sections_are_present():
@@ -46,3 +46,16 @@ def test_other_sections_are_present():
         "- classe scratch : effectif faible",
     ):
         assert needle in text
+
+
+def test_scans_and_excluded_defects_are_listed():
+    text, _ = report(scores)
+    assert "| B_2-01 | 1 | 100 | 1 | 0 | 0 | 0.000 |" in text
+    assert "## Défauts écartés de la mesure\n\nAucun." in text
+
+    tiles, links = eval_case(extra_scan=0)
+    result = evaluate(tiles, links, EVAL_SPLIT, eval_scores(tiles, scores), EVAL_DECLARATION)
+    text = build_eval_report(result)
+    assert "| 5.0 % | 3 / 4 | 75.0 % | 75.0 % ± 35.4 | 2 | 3 | 1 |" in text
+    assert "| A_1-02 | 0 | 0 | 1 | non mesurable | non mesurable | — |" in text
+    assert "| A_1-02 | 0 | 1 |" in text and "Par classe : 1 corrosion." in text

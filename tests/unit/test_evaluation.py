@@ -8,10 +8,12 @@ from defect_detection.evaluation import CURVE_RATES, auroc, evaluate, threshold_
 from defect_detection.io import UsageError
 
 
-def run(fn, rates=None, tiles_links=None, declaration=None, rows=None):
+def run(fn, rates=None, tiles_links=None, declaration=None, rows=None, **kwargs):
     tiles, links = tiles_links or eval_case()
     rows = eval_scores(tiles, fn) if rows is None else rows
-    return evaluate(tiles, links, EVAL_SPLIT, rows, declaration or EVAL_DECLARATION, rates)
+    return evaluate(
+        tiles, links, EVAL_SPLIT, rows, declaration or EVAL_DECLARATION, rates, **kwargs
+    )
 
 
 def perfect(t, i):
@@ -102,18 +104,6 @@ def test_defect_on_several_tiles_counts_once_and_needs_only_one_tile():
     assert c["n_defects"] == 4  # corrosion et pit_corrosion réunis, une fois chacun
 
 
-def test_unverified_alarms_are_counted_apart():
-    def scores(t, i):
-        return 5.0 if t["status"] == "unverified" else perfect(t, i)
-
-    result = run(scores)
-    for f in result["folds"]:
-        p = at(f["operating_points"], 0.05)
-        assert p["unverified_alarms"] == f["n_unverified_scored"] > 0
-        assert p["false_alarms"] == math.floor(0.05 * f["n_healthy"])
-    assert result["main"] == run(perfect)["main"]
-
-
 def test_out_of_part_tiles_change_nothing():
     high = run(lambda t, i: 99.0 if t["status"] == "out_of_part" else perfect(t, i))
     assert high["main"] == run(perfect)["main"]
@@ -169,21 +159,116 @@ def test_effectives_are_reported_per_fold():
     assert (f0["panels"], f0["n_healthy"], f0["n_defective"]) == (["A_1"], 100, 4)
     assert (f1["panels"], f1["n_healthy"], f1["n_defective"]) == (["B_1", "B_2"], 200, 3)
     assert at(f1["operating_points"], 0.05)["fa_achieved"] == 0.05
+    assert f1["scans"] == ["B_1-01", "B_2-01"]
 
 
-def test_fold_without_healthy_tiles_is_not_evaluated():
+def test_unverified_and_out_of_part_tiles_are_not_measured():
+    def scores(t, i):
+        return 99.0 if t["status"] in ("unverified", "out_of_part") else perfect(t, i)
+
+    result = run(scores)
+    assert result["main"] == run(perfect)["main"]
+    assert [f["n_unverified_scored"] for f in result["folds"]] == [10, 20]
+    assert all("unverified_alarms" not in p for f in result["folds"] for p in f["operating_points"])
+
+
+# --- Seuil par scan (003) ------------------------------------------------------------
+
+
+def two_scans(t, i):
+    """Le second scan de A_1 a des scores plus élevés partout, sans mieux classer son défaut."""
+    if t["acquisition_id"] == "A_1-02":
+        return 500.0 + (-1.0 if t["status"] == "defective" else i / 1000)
+    return perfect(t, i)
+
+
+def test_a_uniformly_higher_scan_does_not_get_its_defects_for_free():
+    result = run(two_scans, tiles_links=eval_case(extra_scan=100))
+    scans = {s["acquisition_id"]: s for s in result["scans"]}
+    assert scans["A_1-02"]["found"]["corrosion"] == [0, 0]  # sous ses propres tuiles saines
+    assert scans["A_1-01"]["found"]["corrosion"] == [2, 2]
+    assert at(group(result)["by_fold"], 0.05, fold=0)["found"] == 2
+    assert at(group(result)["by_fold"], 0.05, fold=0)["n_defects"] == 3
+
+
+def test_each_scan_is_measured_as_if_alone():
+    def rescaled(t, i):  # un seul scan multiplié par 1000 : rien ne doit changer
+        return two_scans(t, i) * (1000 if t["acquisition_id"] == "A_1-01" else 1)
+
+    case = eval_case(extra_scan=100)
+    a, b = run(two_scans, tiles_links=case), run(rescaled, tiles_links=case)
+    assert a["classes"] == b["classes"] and a["main"] == b["main"]
+    for sa, sb in zip(a["scans"], b["scans"], strict=True):
+        assert sa["found"] == sb["found"] and sa["auroc"] == sb["auroc"]
+        assert [p["false_alarms"] for p in sa["operating_points"]] == [
+            p["false_alarms"] for p in sb["operating_points"]
+        ]
+
+
+def test_fold_sums_its_measurable_scans():
+    result = run(two_scans, tiles_links=eval_case(extra_scan=100))
+    f0 = result["folds"][0]
+    assert f0["scans"] == ["A_1-01", "A_1-02"]
+    assert (f0["n_healthy"], f0["n_defective"]) == (200, 5)
+    p = at(f0["operating_points"], 0.05)
+    assert (p["false_alarms"], p["fa_achieved"]) == (10, 0.05)
+    assert f0["auroc"]["corrosion"] == 0.5  # moyenne de 1,0 (A_1-01) et 0,0 (A_1-02)
+
+
+def test_scan_detail_is_reported():
+    s = run(perfect)["scans"][0]
+    assert (s["acquisition_id"], s["panel_id"], s["fold"]) == ("A_1-01", "A_1", 0)
+    assert (s["n_healthy"], s["n_defective"], s["measurable"]) == (100, 4, True)
+    assert s["n_defects"] == {"corrosion": 2, "dark_spots": 0, "scratch": 1}
+    assert at(s["operating_points"], 0.05)["false_alarms"] == 5
+
+
+def test_scan_without_healthy_tiles_is_set_aside():
+    result = run(two_scans, tiles_links=eval_case(extra_scan=0))
+    assert result["excluded"] == {
+        "n_defects": {"corrosion": 1, "dark_spots": 0, "scratch": 0},
+        "scans": [{"acquisition_id": "A_1-02", "n_healthy": 0, "n_defects": 1}],
+    }
+    assert all(m["n_excluded"] == 1 and m["n_defects"] == 4 for m in result["main"])
+    assert result["main"][0]["found"] == run(perfect)["main"][0]["found"]  # ni retrouvé ni manqué
+    scan = next(s for s in result["scans"] if s["acquisition_id"] == "A_1-02")
+    assert scan["measurable"] is False and scan["operating_points"] == [] and scan["found"] == {}
+    assert any("A_1-02 non mesurable" in w for w in result["warnings"])
+    assert result["folds"][0]["scans"] == ["A_1-01"]
+
+
+def test_scan_below_the_minimum_is_not_measurable():
+    case = eval_case(extra_scan=99)
+    assert run(two_scans, tiles_links=case)["excluded"]["scans"][0]["n_healthy"] == 99
+    assert run(two_scans, tiles_links=case, min_healthy=99)["excluded"]["scans"] == []
+
+
+def test_measured_plus_excluded_is_every_defect():
+    result = run(two_scans, tiles_links=eval_case(extra_scan=0))
+    measured = sum(c["n_defects"] for c in result["classes"])
+    assert measured + sum(result["excluded"]["n_defects"].values()) == 7
+
+
+def test_fold_without_measurable_scan_is_not_evaluated():
     tiles, links = eval_case()
     tiles = [t for t in tiles if not (t["panel_id"] == "A_1" and t["status"] == "healthy")]
     result = run(perfect, tiles_links=(tiles, links))
     assert result["folds"][0]["evaluable"] is False
     assert any("lot 0 non évaluable" in w for w in result["warnings"])
-    assert group(result)["n_defects"] == 2  # seuls les défauts du lot 1 comptent
+    assert group(result)["n_defects"] == 2 and result["main"][0]["n_excluded"] == 2
+    assert result["main"][0]["n_folds"] == 1
 
 
-def test_too_few_healthy_tiles_is_flagged():
-    result = run(perfect, tiles_links=eval_case(n_healthy=50))
+def test_too_few_healthy_tiles_for_one_alarm_is_flagged():
+    result = run(perfect, tiles_links=eval_case(n_healthy=50), min_healthy=10)
     assert any("moins d'une fausse alarme autorisée" in w for w in result["warnings"])
     assert at(result["folds"][0]["operating_points"], 0.01)["fa_achieved"] == 0.0
+
+
+def test_bad_minimum_is_refused():
+    for bad in (0, -1, 1.5, True):
+        with pytest.raises(UsageError, match="minimum"):
+            run(perfect, min_healthy=bad)
 
 
 # --- Courbe, séparation, classes -----------------------------------------------------

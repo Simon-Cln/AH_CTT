@@ -43,30 +43,35 @@ def test_effectives_match_the_data_foundation(method):
         group_of(d["label"]) for a in annotations["acquisitions"].values() for d in a["defects"]
     )
     assert all(f["evaluable"] for f in result["folds"])
-    assert {c["group"]: c["n_defects"] for c in result["classes"]} == dict(expected)
+    measured = Counter({c["group"]: c["n_defects"] for c in result["classes"]})
+    excluded = Counter(result["excluded"]["n_defects"])
+    assert measured + excluded == expected  # SC-003 de 003 : rien n'est perdu en silence
+    assert sum(e["n_defects"] for e in result["excluded"]["scans"]) == sum(excluded.values())
     status = Counter(t["status"] for t in read_csv(OUT / "tiles.csv"))
-    assert sum(f["n_healthy"] for f in result["folds"]) == status["healthy"]
-    assert sum(f["n_defective"] for f in result["folds"]) == status["defective"]
-    for f in result["folds"]:
-        for p in f["operating_points"]:
+    assert sum(s["n_healthy"] for s in result["scans"]) == status["healthy"]
+    assert sum(s["n_defective"] for s in result["scans"]) == status["defective"]
+    for unit in [*result["folds"], *(s for s in result["scans"] if s["measurable"])]:
+        for p in unit["operating_points"]:
             assert p["fa_achieved"] <= p["fa_rate"] + 1e-9
 
 
 def test_sc006_random_reference_behaves_like_chance():
     result = result_of("random")
-    assert all(abs(f["auroc"]["tous"] - 0.5) < 0.1 for f in result["folds"])
-    # À 5 % de fausses alarmes, la part de tuiles avec défaut en alarme doit rester à moins
-    # de trois écarts-types d'échantillonnage de 5 %.
-    split = result["split"]["folds"]
+    measurable = [s for s in result["scans"] if s["measurable"] and s["n_defective"] >= 20]
+    assert measurable
     scores = {r["tile_id"]: float(r["score"]) for r in read_csv(_scores("random"))}
-    for f in result["folds"]:
-        cut = next(p for p in f["operating_points"] if p["fa_rate"] == 0.05)["threshold"]
+    tiles = read_csv(OUT / "tiles.csv")
+    for s in measurable:
+        assert abs(s["auroc"]["tous"] - 0.5) < 0.15
+        # À 5 % de fausses alarmes, la part de tuiles avec défaut en alarme doit rester à moins
+        # de trois écarts-types d'échantillonnage de 5 %.
+        cut = next(p for p in s["operating_points"] if p["fa_rate"] == 0.05)["threshold"]
         defective = [
             scores[t["tile_id"]]
-            for t in read_csv(OUT / "tiles.csv")
-            if t["status"] == "defective" and split[t["panel_id"]] == f["fold"]
+            for t in tiles
+            if t["status"] == "defective" and t["acquisition_id"] == s["acquisition_id"]
         ]
-        share = sum(s > cut for s in defective) / len(defective)
+        share = sum(v > cut for v in defective) / len(defective)
         assert abs(share - 0.05) < 3 * math.sqrt(0.05 * 0.95 / len(defective)) + 0.01
 
 
@@ -78,7 +83,7 @@ def test_sc003_sc008_rerun_is_identical_and_nothing_else_changes(tmp_path):
     raw_before = snapshot(RAW)
     socle_before = {n: (OUT / n).read_bytes() for n in SOCLE}
     splits_before = snapshot(SPLITS)
-    for method in ("random", "pixels"):
+    for method in ("random", "pixels", "knn-dinov2-s14", "probe-dinov2-s14"):
         pred = OUT / "predictions" / method
         target = OUT / "evaluations" / f"{method}-{result_of(method)['split']['split_id']}"
         before = (target / "results.json").read_bytes()

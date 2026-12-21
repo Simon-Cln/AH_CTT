@@ -154,9 +154,25 @@ EVAL_DEFECTS = {
 }
 
 
-def eval_case(n_healthy: int = 100):
-    """Trois panneaux en deux lots : tuiles saines, avec défaut, non vérifiées, hors pièce."""
+def eval_case(n_healthy: int = 100, extra_scan: int | None = None):
+    """Trois panneaux en deux lots : tuiles saines, avec défaut, non vérifiées, hors pièce.
+
+    Un scan par panneau (`<panneau>-01`). Avec `extra_scan=n`, le panneau A_1 reçoit un second
+    scan `A_1-02` portant un défaut de corrosion et `n` tuiles saines.
+    """
     tiles = []
+
+    def add(panel, scan, prefix, status, short, n):
+        tiles.extend(
+            {
+                "tile_id": f"{prefix}-{short}-{i:03d}",
+                "panel_id": panel,
+                "acquisition_id": scan,
+                "status": status,
+            }
+            for i in range(n)
+        )
+
     for panel, n_def in (("A_1", 4), ("B_1", 2), ("B_2", 1)):
         for status, short, n in (
             ("healthy", "hea", n_healthy),
@@ -164,13 +180,15 @@ def eval_case(n_healthy: int = 100):
             ("unverified", "unv", 10),
             ("out_of_part", "out", 5),
         ):
-            tiles += [
-                {"tile_id": f"{panel}-{short}-{i:03d}", "panel_id": panel, "status": status}
-                for i in range(n)
-            ]
+            add(panel, f"{panel}-01", panel, status, short, n)
+    defects = dict(EVAL_DEFECTS)
+    if extra_scan is not None:
+        add("A_1", "A_1-02", "A_1x", "healthy", "hea", extra_scan)
+        add("A_1", "A_1-02", "A_1x", "defective", "def", 1)
+        defects["A_1-02-d001"] = ("corrosion", ["A_1x-def-000"])
     links = [
         {"tile_id": t, "defect_id": d, "label": label}
-        for d, (label, ts) in EVAL_DEFECTS.items()
+        for d, (label, ts) in defects.items()
         for t in ts
     ]
     return tiles, links
