@@ -62,6 +62,20 @@ def create_app(state: AppState, site_dir: str | Path | None = None) -> FastAPI:
             headers={"Cache-Control": "max-age=3600"},
         )
 
+    @app.get("/api/scans/{scan_id}/crop.jpg")
+    def crop(
+        scan_id: str,
+        x0: int = Query(ge=0),
+        y0: int = Query(ge=0),
+        x1: int = Query(ge=1),
+        y1: int = Query(ge=1),
+        side: int = Query(240, ge=16, le=1024),
+    ):
+        data = state.pyramid(scan_id).crop([x0, y0, x1, y1], side)
+        if data is None:
+            raise HTTPException(422, "extrait vide")
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+
     @app.post("/api/scans/{scan_id}/analysis")
     def analyse(scan_id: str):
         try:

@@ -174,6 +174,29 @@ class Pyramid:
             part = part[: h * extra, : w * extra].reshape(h, extra, w, extra).mean(axis=(1, 3))
         return part.astype(np.uint8)
 
+    def crop(self, box: list, side: int = 240) -> bytes | None:
+        """Extrait `[x0, y0, x1, y1]` (repère d'affichage) en JPEG d'au plus `side` px de côté.
+
+        Lu dans le niveau réduit le plus proche de la taille demandée : un extrait de grande
+        zone ne lit pas le scan entier.
+        """
+        shown_w = self.height if self.rotated else self.width
+        shown_h = self.width if self.rotated else self.height
+        x0, y0 = max(0, int(box[0])), max(0, int(box[1]))
+        x1, y1 = min(shown_w, int(box[2])), min(shown_h, int(box[3]))
+        if x1 <= x0 or y1 <= y0 or side < 1:
+            return None
+        k = min(self.n_reduced, max(0, int(math.log2(max(1.0, max(x1 - x0, y1 - y0) / side)))))
+        base = view_array(self._level(k), self.rotated)
+        part = np.asarray(
+            base[y0 >> k : max((y0 >> k) + 1, y1 >> k), x0 >> k : max((x0 >> k) + 1, x1 >> k)]
+        )
+        image = Image.fromarray(np.ascontiguousarray(part).astype(np.uint8))
+        image.thumbnail((side, side))
+        buffer = _io.BytesIO()
+        image.save(buffer, format="JPEG", quality=JPEG_QUALITY)
+        return buffer.getvalue()
+
     def tile(self, level: int, col: int, row: int) -> bytes | None:
         """Le morceau en JPEG, ou None."""
         part = self.region(level, col, row)

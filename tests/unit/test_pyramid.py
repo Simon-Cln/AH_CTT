@@ -108,6 +108,12 @@ def test_portrait_scan_is_shown_lying_down(tmp_path):
     assert np.array_equal(pyramid.region(info["max_level"], 2, 1), shown[TILE:, 2 * TILE :])
     assert decode(pyramid.overview(max_side=300)).shape == (150, 300)
 
+    # Un extrait reprend la même zone que l'affichage, réduit à la taille demandée.
+    extract = decode(pyramid.crop([200, 100, 600, 300], side=100))
+    assert extract.shape == (50, 100)
+    assert abs(float(extract.mean()) - float(shown[100:300, 200:600].mean())) < 3
+    assert pyramid.crop([600, 100, 200, 300]) is None
+
     # Un point du scan (x, y) s'affiche en (y, largeur - x).
     assert view_box([100, 200, 140, 260], 600, True) == [200, 460, 260, 500]
     assert view_box([100, 200, 140, 260], 600, False) == [100, 200, 140, 260]
