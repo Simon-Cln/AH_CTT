@@ -118,6 +118,13 @@ def main() -> None:
         help="cells : chaque case positive pèse autant ; defects : chaque défaut pèse autant",
     )
     p.add_argument("--neg-per-tile", type=int, default=8)
+    p.add_argument(
+        "--clean-fraction",
+        type=float,
+        default=0.1,
+        help="part des négatifs les plus suspects retirée à chaque tour de nettoyage",
+    )
+    p.add_argument("--clean-rounds", type=int, default=0, help="tours de nettoyage des négatifs")
     p.add_argument("--weight-decay", type=float, default=1e-3)
     p.add_argument("--steps", type=int, default=200)
     p.add_argument("--top-fraction", type=float, default=0.01)
@@ -209,9 +216,21 @@ def main() -> None:
     for k in range(split["n_folds"]):
         train = f_all != k
         mean, std = x_all[train].mean(0), x_all[train].std(0).clamp(min=1e-6)
-        w, b = fit_logistic(
-            (x_all[train] - mean) / std, y_all[train], a.weight_decay, a.steps, w_all[train]
-        )
+        x_train, y_train, w_train = (x_all[train] - mean) / std, y_all[train], w_all[train]
+        w, b = fit_logistic(x_train, y_train, a.weight_decay, a.steps, w_train)
+        dropped = 0
+        for _ in range(a.clean_rounds):
+            # Les cases sans annotation que le classifieur juge les plus suspectes sont
+            # probablement des défauts non annotés : on les retire des négatifs et on réapprend.
+            negative = y_train == 0
+            response = x_train @ w + b
+            cut = torch.quantile(response[negative], 1 - a.clean_fraction)
+            keep = ~(negative & (response > cut))
+            dropped += int((~keep).sum())
+            x_train, y_train, w_train = x_train[keep], y_train[keep], w_train[keep]
+            w, b = fit_logistic(x_train, y_train, a.weight_decay, a.steps, w_train)
+        if dropped:
+            print(f"lot {k} : {dropped} cases sans annotation retirées des négatifs", flush=True)
         w_raw = w / std  # le classifieur s'applique ensuite aux descripteurs bruts
         b_raw = b - (mean / std) @ w
         weights[f"w{k}"], weights[f"b{k}"] = w_raw.numpy(), b_raw.numpy()
@@ -255,6 +274,8 @@ def main() -> None:
         "target": a.target,
         "positives": a.positives,
         "weighting": a.weighting,
+        "clean_fraction": a.clean_fraction if a.clean_rounds else 0.0,
+        "clean_rounds": a.clean_rounds,
         "training": "cases sur défauts de corrosion annotés et cases de tuiles saines, autres lots",
     }
     io.write_json(
