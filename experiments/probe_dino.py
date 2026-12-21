@@ -1,0 +1,163 @@
+"""Expérience : classifieur linéaire sur les descripteurs DINOv2, appris sur les défauts annotés.
+
+Chaque tuile est décrite par une grille de descripteurs (voir `extract_features.py`). Pour
+noter les tuiles d'un lot, on apprend, sur les AUTRES lots uniquement, une régression
+logistique qui distingue les descripteurs situés sur un défaut de corrosion annoté de ceux de
+tuiles saines. Le score d'une tuile est la moyenne de ses réponses les plus fortes.
+
+Tous les réglages sont fixés avant de voir les résultats ; aucun n'est choisi sur le lot testé.
+
+Lancer :
+    uv run --group ml python experiments/probe_dino.py
+"""
+
+import argparse
+import math
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from defect_detection import io
+from defect_detection.baselines import make_declaration
+from defect_detection.evaluation import group_of
+from defect_detection.splits import current_split
+
+
+def positive_cells(links: list[dict], grid: int, tile_size: int) -> np.ndarray:
+    """Cases de la grille recouvertes, pour un quart au moins, par une boîte de défaut."""
+    cell = tile_size / grid
+    mask = np.zeros((grid, grid), dtype=bool)
+    for link in links:
+        x0, y0, x1, y1 = (float(link[k]) for k in ("x0", "y0", "x1", "y1"))
+        need = 0.25 * min(cell * cell, max((x1 - x0) * (y1 - y0), 1.0))
+        for i in range(max(0, int(y0 // cell)), min(grid, math.ceil(y1 / cell))):
+            for j in range(max(0, int(x0 // cell)), min(grid, math.ceil(x1 / cell))):
+                w = min(x1, (j + 1) * cell) - max(x0, j * cell)
+                h = min(y1, (i + 1) * cell) - max(y0, i * cell)
+                if w > 0 and h > 0 and w * h >= need:
+                    mask[i, j] = True
+    return mask.reshape(-1)
+
+
+def fit_logistic(x: torch.Tensor, y: torch.Tensor, weight_decay: float, steps: int):
+    """Régression logistique équilibrée entre classes ; renvoie (poids, biais)."""
+    w = torch.zeros(x.shape[1], requires_grad=True)
+    b = torch.zeros(1, requires_grad=True)
+    pos_weight = (y == 0).sum() / (y == 1).sum().clamp(min=1)
+    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    opt = torch.optim.LBFGS([w, b], max_iter=steps, line_search_fn="strong_wolfe")
+
+    def closure():
+        opt.zero_grad()
+        loss = loss_fn(x @ w + b, y) + weight_decay * (w * w).sum()
+        loss.backward()
+        return loss
+
+    opt.step(closure)
+    return w.detach(), b.detach()
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--out-dir", default="data/processed")
+    p.add_argument("--splits-dir", default="splits")
+    p.add_argument("--features", default="dinov2-s14-448")
+    p.add_argument("--neg-per-tile", type=int, default=8)
+    p.add_argument("--weight-decay", type=float, default=1e-3)
+    p.add_argument("--steps", type=int, default=200)
+    p.add_argument("--top-fraction", type=float, default=0.01)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--name", default="probe-dinov2-s14")
+    a = p.parse_args()
+
+    out = Path(a.out_dir)
+    source = out / "cache" / "features" / a.features
+    index = io.read_json(source / "index.json")
+    features = np.load(source / "features.f16.npy", mmap_mode="r")
+    n_cells = features.shape[1]
+    grid = math.isqrt(n_cells)
+    split = current_split(a.splits_dir)
+    tiles = {t["tile_id"]: t for t in io.read_csv(out / "tiles.csv")}
+    links = defaultdict(list)
+    for link in io.read_csv(out / "tile_defects.csv"):
+        if group_of(link["label"]) == "corrosion":
+            links[link["tile_id"]].append(link)
+
+    fold = np.array([split["folds"][tiles[t]["panel_id"]] for t in index["tile_ids"]])
+    healthy = np.array([tiles[t]["status"] == "healthy" for t in index["tile_ids"]])
+    rng = np.random.default_rng(a.seed)
+    torch.manual_seed(a.seed)
+
+    # Exemples d'apprentissage : cases sur un défaut de corrosion, et cases de tuiles saines.
+    xs, ys, fs = [], [], []
+    for n, tile_id in enumerate(index["tile_ids"]):
+        if healthy[n]:
+            cells = rng.choice(n_cells, a.neg_per_tile, replace=False)
+            label = 0.0
+        elif tile_id in links:
+            cells = np.flatnonzero(
+                positive_cells(links[tile_id], grid, int(tiles[tile_id]["size"]))
+            )
+            label = 1.0
+        else:
+            continue  # tuile avec un défaut d'une autre classe : ni positive ni négative
+        if len(cells):
+            xs.append(np.asarray(features[n, np.sort(cells)], dtype=np.float32))
+            ys += [label] * len(cells)
+            fs += [fold[n]] * len(cells)
+    x_all = torch.from_numpy(np.concatenate(xs))
+    y_all = torch.tensor(ys)
+    f_all = torch.tensor(np.array(fs))
+    print(
+        f"exemples : {int(y_all.sum())} cases de corrosion, {int((y_all == 0).sum())} cases saines",
+        flush=True,
+    )
+
+    scores = {}
+    k_top = max(1, round(a.top_fraction * n_cells))
+    for k in range(split["n_folds"]):
+        train = f_all != k
+        mean, std = x_all[train].mean(0), x_all[train].std(0).clamp(min=1e-6)
+        w, b = fit_logistic((x_all[train] - mean) / std, y_all[train], a.weight_decay, a.steps)
+        w_raw = w / std  # le classifieur s'applique ensuite aux descripteurs bruts
+        b_raw = b - (mean / std) @ w
+        test = np.flatnonzero(fold == k)
+        for start in range(0, len(test), 256):
+            chunk = test[start : start + 256]
+            f = torch.from_numpy(np.asarray(features[chunk], dtype=np.float32))
+            top = (f @ w_raw + b_raw).topk(k_top, dim=1).values.mean(dim=1)
+            for n, s in zip(chunk, top.tolist(), strict=True):
+                scores[index["tile_ids"][n]] = round(s, 6)
+        print(
+            f"lot {k} : appris sur {int((y_all[train] == 1).sum())} cases de corrosion et "
+            f"{int((y_all[train] == 0).sum())} saines, {len(test)} tuiles notées",
+            flush=True,
+        )
+
+    target = out / "predictions" / a.name
+    io.write_csv(
+        target / "scores.csv", ["tile_id", "score"], [list(s) for s in sorted(scores.items())]
+    )
+    params = {
+        "features": a.features,
+        "model": index["model"],
+        "input_size": index["input_size"],
+        "neg_per_tile": a.neg_per_tile,
+        "weight_decay": a.weight_decay,
+        "steps": a.steps,
+        "top_fraction": a.top_fraction,
+        "training": "cases sur défauts de corrosion annotés et cases de tuiles saines, autres lots",
+    }
+    io.write_json(
+        target / "declaration.json", make_declaration(a.name, params, a.seed, split["split_id"])
+    )
+    print(
+        f"uv run defects-eval run --scores {target / 'scores.csv'} "
+        f"--declaration {target / 'declaration.json'}"
+    )
+
+
+if __name__ == "__main__":
+    main()

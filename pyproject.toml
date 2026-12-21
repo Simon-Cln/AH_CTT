@@ -34,6 +34,9 @@ extend-exclude = [".specify", ".claude"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
 
+[tool.ruff.lint.per-file-ignores]
+"experiments/apercu.py" = ["E501"]  # gabarit HTML
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q -m 'not slow'"
