@@ -34,4 +34,14 @@ mesures restent celles de `defects-detect`.
   gauche un index des panneaux en tableau de texte (scans, contrôlés, annotations), à droite les
   scans du panneau survolé en bandes couchées. Ni titre géant ni grand rotor. Principe relevé
   sur la page des projets de locomotive.ca.
+- **EF-009** (ajouts du 2026-12-21) L'accueil s'ouvre sur une phrase et une planche vivante :
+  une pièce déjà contrôlée sur toute la largeur, le tracé de la réponse aligné dessous, et les
+  six zones les plus suspectes reliées par des filets à leur emplacement. Le trait de contrôle
+  passe en boucle et suit la souris au survol. Aucun bloc d'explication numéroté (essayé puis
+  retiré : jugé « déjà vu »). L'index des pièces, en dessous, est inchangé.
+- **EF-010** En-tête : marque, sections avec leur compte, voyant du détecteur, heure, filet
+  d'avancement dans la page. Pied de page : colonnes sous filet, ligne géante défilante qui
+  ramène en haut.
+- **EF-011** Le README montre une démonstration animée, enregistrée sur une pièce factice : les
+  scans réels ne sont jamais publiés.
 - **EF-007** Rien hors de `127.0.0.1` ; clavier et « réduire les animations » respectés.

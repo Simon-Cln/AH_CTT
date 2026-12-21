@@ -93,6 +93,11 @@ règlent ces deux points.
 
 ### Inspecter un scan dans le navigateur
 
+![Démonstration du site d'inspection sur une pièce factice](docs/demo.gif)
+
+*Démonstration enregistrée sur une pièce factice, fabriquée pour l'occasion : aucune donnée
+réelle n'y figure, et elle ne dit rien de la qualité de détection.*
+
 ```
 uv sync --group ml --group web
 cd web && npm install && npm run build && cd ..

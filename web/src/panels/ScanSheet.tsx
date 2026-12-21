@@ -1,6 +1,6 @@
-// Accueil : un index et une scène, sur un seul écran. À gauche, les panneaux en tableau de
-// texte ; à droite, les scans du panneau survolé, en bandes couchées. On choisit un panneau,
-// puis une pièce. Pas de titre géant : les pièces sont le sujet.
+// Accueil. D'abord une phrase et une planche où le contrôle se rejoue (voir Hero) : on comprend
+// l'outil en le regardant, sans texte d'explication. Puis les pièces : un index des panneaux en
+// tableau de texte et, à côté, les scans du panneau survolé en bandes couchées.
 
 import gsap from "gsap";
 import { useEffect, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import { type Scan, overviewUrl } from "../api";
 import { thousands } from "../geometry";
 import { reducedMotion } from "../motion";
 import { Rotor } from "../Rotor";
+import { Hero } from "./Hero";
 
 type Props = {
   scans: Scan[];
@@ -29,6 +30,15 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
   const [open, setOpen] = useState(entered || reducedMotion());
   const [chosen, setChosen] = useState<string | null>(remembered);
   const [tucked, setTucked] = useState(false);
+  const [clock, setClock] = useState(() => new Date());
+  const progress = useRef<HTMLSpanElement>(null);
+  const featured = scans.find((s) => s.status === "analyse") ?? scans[0] ?? null;
+  const analysed = scans.filter((s) => s.status === "analyse").length;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(new Date()), 20000);
+    return () => window.clearInterval(timer);
+  }, []);
   const count = useRef<HTMLSpanElement>(null);
   const line = useRef<HTMLSpanElement>(null);
   const active = chosen && panels.has(chosen) ? chosen : (names[0] ?? null);
@@ -64,6 +74,9 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
       const y = window.scrollY;
       setTucked(y > last && y > 120);
       last = y;
+      // filet d'avancement dans la page
+      const room = document.documentElement.scrollHeight - window.innerHeight;
+      if (progress.current) progress.current.style.transform = `scaleX(${room > 0 ? y / room : 0})`;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -91,14 +104,42 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
           Ressuage
         </a>
         <nav className="entete__menu" aria-label="Sections">
-          <a href="#haut">Pièces</a>, <a href="#methode">Méthode</a>, <a href="#donnees">Données</a>
+          <a href="#pieces">
+            Pièces<sup>{scans.length}</sup>
+          </a>
+          <a href="#methode">Méthode</a>
+          <a href="#donnees">Données</a>
         </nav>
-        <p className="entete__etat">{modelReady ? "Détecteur prêt" : "Détecteur absent"}</p>
+        <p className="entete__etat">
+          <span className={`entete__voyant${modelReady ? " entete__voyant--pret" : ""}`} aria-hidden="true" />
+          {modelReady ? "Détecteur prêt" : "Détecteur absent"}
+          <time>{clock.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</time>
+        </p>
+        <span className="entete__avance" ref={progress} aria-hidden="true" />
       </header>
 
-      <section className="accueil">
+      <section className="ouverture">
+        <div className="ouverture__tete">
+          <h1 className="ouverture__phrase">
+            <span className="masque">
+              <span>Chaque carlingue passe au révélateur.</span>
+            </span>
+            <span className="masque masque--second">
+              <span>Ce qui réagit ressort.</span>
+            </span>
+          </h1>
+          <a className="ouverture__suite" href="#pieces">
+            Choisir une pièce <span aria-hidden="true">↓</span>
+          </a>
+        </div>
+        <Hero scan={featured} onOpen={onOpen} />
+      </section>
+
+      <section className="accueil" id="pieces">
         <div className="index">
-          <h1 className="index__titre">Contrôle des carlingues</h1>
+          <h2 className="index__titre">
+            Pièces <span>{analysed} contrôlées sur {scans.length}</span>
+          </h2>
           <div className="index__tete" aria-hidden="true">
             <span />
             <span>Panneau</span>
@@ -217,13 +258,21 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
             <p>Tout tourne sur cette machine. Aucune image, aucun résultat n'en sort.</p>
           </section>
         </div>
-        <p className="pied__mot" aria-hidden="true">
-          Ressuage
-          <Rotor className="pied__rotor" blades={5} />
-          numérique
-        </p>
+        <a className="pied__mot" href="#haut" aria-label="Haut de page">
+          <span>
+            {[0, 1].map((copy) => (
+              <span key={copy} aria-hidden="true">
+                Ressuage numérique
+                <Rotor className="pied__rotor" blades={5} />
+                Contrôle des carlingues
+                <Rotor className="pied__rotor" blades={5} />
+              </span>
+            ))}
+          </span>
+        </a>
         <div className="pied__bas">
           <span>Détection de défauts sur carlingues d'hélicoptère</span>
+          <span>127.0.0.1 · rien ne sort de ce poste</span>
           <a href="#haut">
             Haut de page <span aria-hidden="true">↑</span>
           </a>

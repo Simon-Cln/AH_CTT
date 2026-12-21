@@ -12,3 +12,6 @@
 - [X] T010 Mettre à jour `README.md` et `CLAUDE.md`
 - [X] T011 Refaire l'accueil en index et scène dans `web/src/panels/ScanSheet.tsx` et `web/src/styles/site.css`
 - [X] T012 Ne plus laisser le navigateur garder la page d'entrée : `src/defect_detection/web_server.py` et son test
+- [X] T013 Planche vivante en tête d'accueil : `web/src/panels/Hero.tsx`, `web/src/styles/site.css`
+- [X] T014 En-tête (voyant, heure, filet d'avancement) et pied de page défilant : `web/src/panels/ScanSheet.tsx`
+- [X] T015 Démonstration animée sur pièce factice : `docs/demo.gif`, `README.md`
