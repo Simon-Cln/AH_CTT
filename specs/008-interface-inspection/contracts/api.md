@@ -8,6 +8,7 @@ n'écoute que sur `127.0.0.1`.
 | `GET /api/scans` | Liste des scans, état du modèle. |
 | `GET /api/scans/{id}/image` | Dimensions, taille des morceaux, niveau maximal. |
 | `GET /api/scans/{id}/tiles/{niveau}/{colonne}_{ligne}.jpg` | Un morceau d'image. |
+| `GET /api/scans/{id}/overview.jpg` | La pièce entière, réduite. |
 | `POST /api/scans/{id}/analysis` | Lance l'analyse si elle n'existe pas et ne tourne pas. |
 | `GET /api/scans/{id}/analysis/events` | Flux de l'avancement. |
 | `GET /api/scans/{id}/heat` | Carte de réponse en binaire (`float32`), dimensions dans les en-têtes. |
@@ -16,6 +17,10 @@ n'écoute que sur `127.0.0.1`.
 
 Erreurs : `404` scan inconnu ; `409` analyse absente ; `422` réglage invalide ; `503` modèle
 absent, avec la commande pour le produire. Corps `{"detail": "..."}` en français.
+
+Repère : les pièces sont présentées couchées. Dimensions, morceaux d'image, carte de réponse et
+événements d'analyse sont dans ce repère d'affichage ; chaque zone garde ses coordonnées dans le
+scan et porte en plus `view`, sa boîte dans le repère d'affichage.
 
 Garanties : aucune écriture dans les données brutes ; les zones renvoyées sont celles de
 `defect_detection.detect.find_zones` ; une seule analyse à la fois.

@@ -62,6 +62,8 @@ uv run defects-data all # catalogue, annotations, tuiles, découpage, rapport (d
 uv run defects-eval baseline --method random|pixels   # scores d'une référence sans apprentissage
 uv run defects-eval run --scores S.csv --declaration D.json   # évalue des scores
 uv run --group ml defects-detect scan FICHIER   # zones suspectes d'un scan (carte, liste, résumé)
+uv run --group ml --group web defects-web       # site local d'inspection (127.0.0.1:8765)
+cd web && npm run build && npm test             # construit et teste le site
 uv run pytest           # tests rapides (les tests marqués slow sont exclus)
 uv run pytest -m slow   # tests qui lisent les vraies images
 uv run ruff check .     # lint
@@ -94,6 +96,12 @@ uv run ruff format .    # formatage
   Le réglage est une part de surface, pas un seuil absolu ; la performance à citer est celle de
   la validation croisée, jamais celle du modèle final. `describe.py` a besoin du groupe `ml` et
   ne doit être importé qu'à l'usage. Détail : `specs/006-outil-detection/`.
+- Site d'inspection : serveur dans `web_server.py`, `web_state.py`, `pyramid.py` (groupe `web`),
+  site dans `web/` (React, OpenSeadragon, GSAP). Tout reste sur `127.0.0.1` : ne jamais ajouter
+  de ressource chargée depuis un autre hôte (police, script, mesure d'usage). Les pièces sont
+  présentées couchées : l'API parle le repère d'affichage, les zones gardent leurs coordonnées
+  de scan. Identité : fond clair, une seule couleur (orange minium) réservée à ce que le
+  détecteur signale. Détail : `specs/008-interface-inspection/` et son `contracts/design.md`.
 - Expériences dans `experiments/`, consignées dans `experiments/JOURNAL.md` ; les descripteurs
   DINOv2 sont en cache dans `data/processed/cache/features/`.
 - Résultats dans `data/processed/evaluations/`, hors git.

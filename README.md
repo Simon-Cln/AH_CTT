@@ -14,7 +14,8 @@ découpage en lots et le journal des expériences.
 | Protocole d'évaluation (seuil par scan) et références sans apprentissage | Fait |
 | Détection d'anomalies sans annotation (plus proche voisin, DINOv2) | Essayé, pas mieux que le hasard |
 | Classifieur appris sur les défauts annotés | Mesuré ; réglage de référence retenu |
-| Outil de détection sur un scan quelconque | Fait, première version |
+| Outil de détection sur un scan quelconque | Fait |
+| Site local d'inspection | Fait, première version |
 
 Cadre : les zones annotées sont des défauts ; personne ne peut en certifier d'autres ; on
 cherche à trouver les défauts, sans distinguer leur type.
@@ -90,6 +91,24 @@ plus) forment une seule zone, et les zones d'une seule case ne sont pas listées
 en rouge sur la carte et sont décomptées dans le résumé. `--merge-distance` et `--min-cells`
 règlent ces deux points.
 
+### Inspecter un scan dans le navigateur
+
+```
+uv sync --group ml --group web
+cd web && npm install && npm run build && cd ..
+uv run --group ml --group web defects-web
+```
+
+Le site s'ouvre sur `http://127.0.0.1:8765`. Il ne tourne que sur le poste : aucune image, aucun
+résultat ne sort, polices et bibliothèques sont embarquées. On y choisit une pièce, on la
+parcourt, on lance son analyse et on la voit progresser sur la pièce elle-même ; les réactions
+se rassemblent ensuite en zones numérotées, que l'on visite une à une. Le réglage de la part
+signalée se répercute pendant le geste. Les zones sont exactement celles de la commande
+`defects-detect`.
+
+Clavier : `↓` et `↑` pour passer d'une zone à l'autre, `Échap` pour revenir à la pièce entière,
+`H` pour masquer les marques.
+
 ### Évaluer un détecteur
 
 Un détecteur fournit deux fichiers :
@@ -137,6 +156,7 @@ experiments/            scripts d'expérience et journal
 specs/                  spécifications, plans et tâches (Spec Kit)
 splits/                 découpages en lots, versionnés
 tests/                  tests rapides (données synthétiques) et lents (vraies données)
+web/                    site local d'inspection (React, OpenSeadragon, GSAP)
 data/                   données brutes et produits dérivés, hors git
 ```
 
@@ -147,6 +167,7 @@ uv run pytest           # tests rapides, sans données
 uv run pytest -m slow   # tests sur les vraies données, après defects-data all
 uv run ruff check .     # lint
 uv run ruff format .    # formatage
+cd web && npm test      # logique du site
 ```
 
 Les fonctionnalités du pipeline suivent Spec Kit : spécification, plan, tâches, puis

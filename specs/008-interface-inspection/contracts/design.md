@@ -23,15 +23,18 @@ section sont en petites capitales espacées, 11 px.
 
 ## Mise en page
 
-La pièce occupe tout l'écran. Deux colonnes étroites flottent par-dessus : à gauche les scans
-puis les zones, à droite le réglage et les mises en garde. En bas, un repère d'ensemble de la
-pièce, couchée, sur toute la largeur : c'est aussi la barre d'avancement de l'analyse.
+L'accueil est une planche : chaque scan y est une bande couchée, rangée par panneau. Une fois
+un scan ouvert, la pièce occupe tout l'écran, couchée. Deux volets étroits flottent par-dessus :
+à gauche le scan puis les zones, à droite le réglage et les mises en garde. En bas, une règle
+graduée court le long de la pièce, en pixels du scan : elle porte un repère par zone (d'autant
+plus haut que la zone est suspecte), le cadre de ce qui est à l'écran et le trait d'avancement
+de l'analyse. Un clic y amène la vue.
 
 ## Mouvement
 
 | Moment | Ce qui bouge | Ce que cela dit |
 |---|---|---|
-| Ouverture d'un scan | La vignette de la liste s'agrandit jusqu'à devenir la pièce | C'est le même objet |
+| Ouverture d'un scan | La bande de la planche s'envole et vient se poser à la place de la pièce | C'est le même objet |
 | Analyse | Un trait fin orange parcourt la pièce, bande après bande ; derrière lui, la pièce passe d'estompée à nette et les réactions s'allument ; le même trait avance sur le repère du bas | Où en est le calcul, et ce qu'il trouve |
 | Fin d'analyse | Les réactions au-dessus du seuil se resserrent, un cadre se trace autour de chaque groupe, les numéros s'inscrivent dans l'ordre des rangs ; la liste se remplit au même rythme | Les zones viennent des réactions |
 | Choix d'une zone | La caméra recule, glisse, puis plonge ; le cadre de la zone s'épaissit à l'arrivée ; sur le repère, un curseur suit | Où est cette zone sur la pièce |
@@ -42,3 +45,12 @@ Durées : 180 ms pour un retour immédiat, 450 ms pour un changement d'état, 90
 un déplacement de caméra selon la distance. Courbes : sortie douce pour ce qui arrive, entrée et
 sortie pour la caméra. Rien ne rebondit. Avec la réduction des animations : durées nulles, pas
 de balayage animé, les états se succèdent sans mouvement.
+
+## Écarts constatés à la réalisation
+
+- Les numéros de zones ne se chevauchent jamais : vus de loin, seul le rang le plus suspect d'un
+  groupe garde son numéro ; les autres apparaissent en s'approchant.
+- Après un changement de réglage, aucune zone ne reste choisie : les rangs ne désignent plus les
+  mêmes zones. La vue ne bouge pas.
+- Pendant l'analyse, la bande en cours de calcul dépasse un peu le trait : on voit le travail
+  se faire.
