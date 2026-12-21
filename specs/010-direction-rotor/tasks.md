@@ -1,0 +1,12 @@
+# Tâches : direction « Rotor »
+
+- [X] T001 Remplacer les polices par Archivo variable dans `web/package.json` et `web/src/main.tsx`
+- [X] T002 [P] Motif du rotor dans `web/src/Rotor.tsx`
+- [X] T003 [P] Barre de pictogrammes dans `web/src/panels/Dock.tsx`
+- [X] T004 [P] Aide unique dans `web/src/panels/Help.tsx`
+- [X] T005 Dépouiller `web/src/panels/Controls.tsx` et `web/src/panels/Side.tsx` (chiffres et libellés)
+- [X] T006 Accueil, en-tête en texte seul et pied de page clair dans `web/src/panels/ScanSheet.tsx`
+- [X] T007 Brancher barre et aide dans `web/src/App.tsx`
+- [X] T008 Identité complète dans `web/src/styles/site.css` ; couleur du signal dans `web/src/viewer/*.ts`
+- [X] T009 Vérifier dans le navigateur : ouverture, accueil, pied de page, pièce, rideau, aide
+- [X] T010 Mettre à jour `README.md` et `CLAUDE.md`
