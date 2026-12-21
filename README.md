@@ -13,7 +13,8 @@ découpage en lots et le journal des expériences.
 | Socle de données : catalogue, annotations, tuiles, découpage en lots | Fait |
 | Protocole d'évaluation (seuil par scan) et références sans apprentissage | Fait |
 | Détection d'anomalies sans annotation (plus proche voisin, DINOv2) | Essayé, pas mieux que le hasard |
-| Classifieur appris sur les défauts annotés | Premier résultat net, à consolider |
+| Classifieur appris sur les défauts annotés | Mesuré ; réglage de référence retenu |
+| Outil de détection sur un scan quelconque | Fait, première version |
 
 Cadre : les zones annotées sont des défauts ; personne ne peut en certifier d'autres ; on
 cherche à trouver les défauts, sans distinguer leur type.
@@ -65,10 +66,27 @@ uv run defects-data all                                   # prépare les donnée
 uv run defects-eval baseline --method random              # scores d'une référence
 uv run defects-eval run --scores S.csv --declaration D.json   # évalue des scores
 uv run python experiments/apercu.py F_1-03 C_3-02         # page locale d'aperçu des tuiles
+uv run --group ml defects-detect scan chemin/du/scan.raw  # zones suspectes d'un scan
 ```
 
 `defects-data all` produit le catalogue, les annotations normalisées, l'index des tuiles, le
 découpage en lots et un rapport de synthèse.
+
+### Détecter les zones suspectes d'un scan
+
+```
+uv run --group ml python experiments/probe_dino.py --target all --weighting defects --final defauts
+uv run --group ml defects-detect scan data/raw/20251015/C_6.raw --share 0.01
+```
+
+La première commande produit, une fois, le modèle appris sur tous les défauts annotés. La
+seconde écrit dans `data/processed/detections/<scan>/` une carte (`carte.jpg`), la liste des
+zones classées de la plus suspecte à la moins suspecte (`zones.csv`) et un résumé
+(`resume.json`). `--share` règle la part de la surface de la pièce à signaler.
+
+À savoir : les zones sont des endroits à regarder, pas des défauts certifiés ; l'outil signale
+toujours quelque chose, même sur une pièce sans défaut ; la liste contient beaucoup de très
+petites zones, les premières lignes sont les plus utiles.
 
 ### Évaluer un détecteur
 

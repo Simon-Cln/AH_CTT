@@ -17,7 +17,7 @@ uv run --group ml python experiments/probe_dino.py --target all --weighting defe
 ```
 
 Attendu : `data/processed/models/defauts/model.npz` et `model.json`, ce dernier indiquant
-269 défauts et 10 panneaux.
+269 défauts et 9 panneaux (`C_6`, jamais annoté, n'en fait pas partie).
 
 ## 3. Un scan jamais annoté
 
@@ -26,8 +26,8 @@ uv run --group ml defects-detect scan data/raw/20251015/C_6.raw
 ```
 
 Attendu : code 0 en moins de 5 minutes (SC-001) ; `carte.jpg`, `zones.csv` et `resume.json` dans
-`data/processed/detections/C_6/`. Le résumé prévient que le panneau `C_6` n'a pas servi à
-l'apprentissage… ou qu'il a servi, selon le cas.
+`data/processed/detections/C_6/`. Aucun avertissement : le panneau `C_6` n'a pas servi à
+l'apprentissage.
 
 ## 4. Deux réglages
 

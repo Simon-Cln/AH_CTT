@@ -328,3 +328,26 @@ peut améliorer que ce qu'on ne sait pas mesurer ici, à savoir les défauts non
 trouve plus de vrais défauts non annotés ; sur ce qu'on peut mesurer, il fait moins bien. Le
 réglage de référence reste le classifieur linéaire, pondération par défaut, appris sur tous les
 types, sans nettoyage (`probe-dinov2-s14-tous`).
+
+## 2026-12-21 — Modèle final et outil `defects-detect`
+
+**Modèle final** (`data/processed/models/defauts`, code `b7fb2dd`) : le classifieur de
+référence (`probe-dinov2-s14-tous`), appris cette fois sur tous les lots : 269 défauts, 9
+panneaux, 258 265 cases de défaut et 101 432 cases sans annotation. Il n'a pas de mesure
+propre, puisqu'il a vu tous les panneaux annotés ; la performance à citer est celle de la
+validation croisée (164 / 206 par tuile, 138 / 206 au bon endroit, pour 5 % de tuiles sans
+annotation signalées).
+
+**Premiers passages de l'outil** (`specs/006-outil-detection`), part de surface signalée 1 % :
+
+| Scan | Panneau vu à l'apprentissage | Zones | Durée | Observation |
+|---|---|---|---|---|
+| `20251015/C_6.raw` | non | 751 | 1 min 3 s | zones concentrées sur une bande de la pièce : un grand amas et des taches isolées |
+| `20251015/C_3.raw` | oui | 530 | — | les zones recouvrent 27 des 31 défauts annotés (résultat optimiste : panneau vu) |
+
+Deux exécutions sur `C_6` donnent des fichiers identiques. À 5 %, `C_6` donne 3 359 zones.
+
+**Limite constatée** : beaucoup de zones sont minuscules (407 des 751 zones de `C_6` ne font
+qu'une case de 32 px). La liste est classée, donc les premières lignes sont les plus utiles,
+mais sa longueur la rend difficile à parcourir en entier. Piste : fusionner les zones proches
+ou fixer une taille minimale.

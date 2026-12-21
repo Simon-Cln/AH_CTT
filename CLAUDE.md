@@ -61,6 +61,7 @@ uv sync                 # installe l'environnement
 uv run defects-data all # catalogue, annotations, tuiles, découpage, rapport (data/processed)
 uv run defects-eval baseline --method random|pixels   # scores d'une référence sans apprentissage
 uv run defects-eval run --scores S.csv --declaration D.json   # évalue des scores
+uv run --group ml defects-detect scan FICHIER   # zones suspectes d'un scan (carte, liste, résumé)
 uv run pytest           # tests rapides (les tests marqués slow sont exclus)
 uv run pytest -m slow   # tests qui lisent les vraies images
 uv run ruff check .     # lint
@@ -86,6 +87,11 @@ uv run ruff format .    # formatage
 - Mesure localisée : avec `--points` (CSV `tile_id,x,y,score`), un défaut n'est retrouvé que si
   une réaction tombe dans sa boîte à 32 px près. À donner avec la mesure par tuile, jamais
   seule. Détail : `specs/004-mesure-localisee/`.
+- Outil final : `defects-detect scan` applique le modèle `data/processed/models/defauts`
+  (produit par `experiments/probe_dino.py --target all --weighting defects --final defauts`).
+  Le réglage est une part de surface, pas un seuil absolu ; la performance à citer est celle de
+  la validation croisée, jamais celle du modèle final. `describe.py` a besoin du groupe `ml` et
+  ne doit être importé qu'à l'usage. Détail : `specs/006-outil-detection/`.
 - Expériences dans `experiments/`, consignées dans `experiments/JOURNAL.md` ; les descripteurs
   DINOv2 sont en cache dans `data/processed/cache/features/`.
 - Résultats dans `data/processed/evaluations/`, hors git.
