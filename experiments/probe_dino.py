@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from PIL import Image, ImageDraw
 
 from defect_detection import io
 from defect_detection.baselines import make_declaration
@@ -39,6 +40,27 @@ def positive_cells(links: list[dict], grid: int, tile_size: int) -> np.ndarray:
                 if w > 0 and h > 0 and w * h >= need:
                     mask[i, j] = True
     return mask.reshape(-1)
+
+
+def polygon_cells(polygons: list[list], grid: int, tile_size: int) -> np.ndarray:
+    """Cases de la grille situées sur un contour précis (points dans le repère de la tuile).
+
+    Une case est retenue si le contour en couvre au moins un quart, ou si elle contient au
+    moins un quart de la surface du contour (cas des défauts plus petits qu'une case).
+    """
+    scale = 4
+    n = tile_size // scale
+    c = n // grid
+    mask = np.zeros(grid * grid, dtype=bool)
+    for points in polygons:
+        im = Image.new("L", (n, n), 0)
+        ImageDraw.Draw(im).polygon([(x / scale, y / scale) for x, y in points], fill=1)
+        m = np.asarray(im, dtype=np.float32)[: grid * c, : grid * c]
+        if m.sum() == 0:
+            continue
+        cover = m.reshape(grid, c, grid, c).mean(axis=(1, 3))
+        mask |= ((cover >= 0.25) | (cover * c * c >= 0.25 * m.sum())).reshape(-1)
+    return mask
 
 
 def fit_logistic(x: torch.Tensor, y: torch.Tensor, weight_decay: float, steps: int):
@@ -64,6 +86,12 @@ def main() -> None:
     p.add_argument("--out-dir", default="data/processed")
     p.add_argument("--splits-dir", default="splits")
     p.add_argument("--features", default="dinov2-s14-448")
+    p.add_argument(
+        "--positives",
+        choices=["boxes", "polygons"],
+        default="boxes",
+        help="boxes : toutes les boîtes de corrosion ; polygons : seulement les contours précis",
+    )
     p.add_argument("--neg-per-tile", type=int, default=8)
     p.add_argument("--weight-decay", type=float, default=1e-3)
     p.add_argument("--steps", type=int, default=200)
@@ -86,6 +114,28 @@ def main() -> None:
         if group_of(link["label"]) == "corrosion":
             links[link["tile_id"]].append(link)
 
+    contours = {}
+    if a.positives == "polygons":
+        annotations = io.read_json(out / "annotations.json")["acquisitions"]
+        contours = {
+            d["defect_id"]: d["points"]
+            for q in annotations.values()
+            for d in q["defects"]
+            if d["shape_type"] == "polygon"
+        }
+
+    def positives_of(tile_id: str) -> np.ndarray:
+        t = tiles[tile_id]
+        if a.positives == "boxes":
+            return positive_cells(links[tile_id], grid, int(t["size"]))
+        x0, y0 = int(t["x"]), int(t["y"])
+        polygons = [
+            [(x - x0, y - y0) for x, y in contours[link["defect_id"]]]
+            for link in links[tile_id]
+            if link["defect_id"] in contours
+        ]
+        return polygon_cells(polygons, grid, int(t["size"]))
+
     fold = np.array([split["folds"][tiles[t]["panel_id"]] for t in index["tile_ids"]])
     healthy = np.array([tiles[t]["status"] == "healthy" for t in index["tile_ids"]])
     rng = np.random.default_rng(a.seed)
@@ -98,9 +148,9 @@ def main() -> None:
             cells = rng.choice(n_cells, a.neg_per_tile, replace=False)
             label = 0.0
         elif tile_id in links:
-            cells = np.flatnonzero(
-                positive_cells(links[tile_id], grid, int(tiles[tile_id]["size"]))
-            )
+            # avec `polygons`, une tuile qui n'a que des rectangles ne donne aucun exemple :
+            # ses cases restent « inconnues »
+            cells = np.flatnonzero(positives_of(tile_id))
             label = 1.0
         else:
             continue  # tuile avec un défaut d'une autre classe : ni positive ni négative
@@ -164,6 +214,7 @@ def main() -> None:
         "steps": a.steps,
         "top_fraction": a.top_fraction,
         "points_per_tile": a.points_per_tile,
+        "positives": a.positives,
         "training": "cases sur défauts de corrosion annotés et cases de tuiles saines, autres lots",
     }
     io.write_json(
