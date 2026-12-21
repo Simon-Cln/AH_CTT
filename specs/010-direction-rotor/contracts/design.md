@@ -33,8 +33,8 @@ aucun cadre épais. Un outil actif est un disque plein à l'encre.
 
 | Où | Comportement |
 |---|---|
-| Ouverture | prend ses tours pendant que le compte des scans monte (1,5 s), puis l'écran se referme en cercle sur lui (1,1 s) |
-| Accueil | cinq pales, disque gradué ; tourne au ralenti, accélère avec le défilement |
+| Ouverture | pas de rotor : le compte des scans monte le long d'un filet (1,1 s), puis l'écran se retire vers le haut |
+| Accueil | pas de rotor : un index de texte et une scène d'images (voir EF-008 de la spécification) |
 | En-tête | marque, rotation lente |
 | Contrôle en cours | tourne vite à côté du pourcentage |
 | Pied de page | entre les deux mots de la ligne géante |

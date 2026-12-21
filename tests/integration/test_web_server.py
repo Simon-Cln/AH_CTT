@@ -111,5 +111,7 @@ def test_built_site_is_served(tmp_path):
     site.mkdir()
     (site / "index.html").write_text("<!doctype html><title>Inspection</title>", encoding="utf-8")
     c = TestClient(create_app(state, site))
-    assert "Inspection" in c.get("/").text
+    page = c.get("/")
+    assert "Inspection" in page.text
+    assert page.headers["cache-control"] == "no-cache"  # une reconstruction se voit au rechargement
     assert c.get("/api/scans").status_code == 200  # l'API passe avant les fichiers

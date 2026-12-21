@@ -29,4 +29,9 @@ mesures restent celles de `defects-detect`.
   l'apprentissage » et le compte des annotations recoupées.
 - **EF-006** En-tête : du texte seul, sans barre ni cadre. Pied de page : clair, colonnes sous
   filet, une ligne géante avec le rotor.
+- **EF-008** (ajout du 2026-12-21, après retour : « le texte en gros et le rotor de l'accueil ne
+  vont pas, l'enchaînement des scans peut être mieux pensé ») L'accueil tient en un écran : à
+  gauche un index des panneaux en tableau de texte (scans, contrôlés, annotations), à droite les
+  scans du panneau survolé en bandes couchées. Ni titre géant ni grand rotor. Principe relevé
+  sur la page des projets de locomotive.ca.
 - **EF-007** Rien hors de `127.0.0.1` ; clavier et « réduire les animations » respectés.

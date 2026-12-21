@@ -22,6 +22,17 @@ from .web_state import AppState, ModelMissing, NotAnalysed, NotFound
 HOST = "127.0.0.1"  # jamais d'écoute sur le réseau
 
 
+class _Site(StaticFiles):
+    """Le site construit. La page d'entrée n'est jamais gardée en mémoire par le navigateur :
+    après une reconstruction, un simple rechargement montre la nouvelle version."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if path in (".", "", "index.html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(state: AppState, site_dir: str | Path | None = None) -> FastAPI:
     app = FastAPI(title="Inspection des scans", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -128,7 +139,7 @@ def create_app(state: AppState, site_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(422, str(e)) from e
 
     if site_dir is not None and (Path(site_dir) / "index.html").exists():
-        app.mount("/", StaticFiles(directory=str(site_dir), html=True), name="site")
+        app.mount("/", _Site(directory=str(site_dir), html=True), name="site")
     else:
 
         @app.get("/")

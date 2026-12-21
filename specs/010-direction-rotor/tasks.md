@@ -10,3 +10,5 @@
 - [X] T008 Identité complète dans `web/src/styles/site.css` ; couleur du signal dans `web/src/viewer/*.ts`
 - [X] T009 Vérifier dans le navigateur : ouverture, accueil, pied de page, pièce, rideau, aide
 - [X] T010 Mettre à jour `README.md` et `CLAUDE.md`
+- [X] T011 Refaire l'accueil en index et scène dans `web/src/panels/ScanSheet.tsx` et `web/src/styles/site.css`
+- [X] T012 Ne plus laisser le navigateur garder la page d'entrée : `src/defect_detection/web_server.py` et son test

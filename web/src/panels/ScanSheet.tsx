@@ -1,5 +1,6 @@
-// Accueil. Un rotor se lance pendant que les scans se comptent, puis la page se découvre :
-// un titre maigre, le disque du rotor, et les panneaux avec leurs scans en bandes couchées.
+// Accueil : un index et une scène, sur un seul écran. À gauche, les panneaux en tableau de
+// texte ; à droite, les scans du panneau survolé, en bandes couchées. On choisit un panneau,
+// puis une pièce. Pas de titre géant : les pièces sont le sujet.
 
 import gsap from "gsap";
 import { useEffect, useRef, useState } from "react";
@@ -15,33 +16,36 @@ type Props = {
 };
 
 let entered = false; // l'ouverture ne joue qu'une fois par visite
+let remembered: string | null = null; // panneau affiché en dernier : on y revient en fermant un scan
 
 const two = (n: number) => String(n).padStart(2, "0");
 
 export function ScanSheet({ scans, modelReady, onOpen }: Props) {
   const panels = new Map<string, Scan[]>();
   for (const scan of scans) panels.set(scan.panel_id, [...(panels.get(scan.panel_id) ?? []), scan]);
-  const analysed = scans.filter((s) => s.status === "analyse").length;
+  const names = [...panels.keys()];
   const annotated = scans.reduce((n, s) => n + s.annotated, 0);
 
   const [open, setOpen] = useState(entered || reducedMotion());
+  const [chosen, setChosen] = useState<string | null>(remembered);
   const [tucked, setTucked] = useState(false);
   const count = useRef<HTMLSpanElement>(null);
-  const starter = useRef<SVGGElement>(null);
-  const disc = useRef<SVGGElement>(null);
+  const line = useRef<HTMLSpanElement>(null);
+  const active = chosen && panels.has(chosen) ? chosen : (names[0] ?? null);
+  const shown = active ? panels.get(active)! : [];
+  remembered = active;
 
-  // Ouverture : le rotor prend ses tours pendant que le compte des scans monte.
+  // Ouverture : le compte des scans monte le long d'un filet, puis la page se découvre.
   useEffect(() => {
     if (open || scans.length === 0) return;
-    const run = { n: 0, turns: 0 };
+    const run = { n: 0 };
     const tween = gsap.to(run, {
       n: scans.length,
-      turns: 2.5,
-      duration: 1.5,
-      ease: "power2.in",
+      duration: 1.1,
+      ease: "expo.inOut",
       onUpdate: () => {
         if (count.current) count.current.textContent = two(Math.round(run.n));
-        starter.current?.setAttribute("transform", `rotate(${run.turns * 360})`);
+        if (line.current) line.current.style.transform = `scaleX(${run.n / scans.length})`;
       },
       onComplete: () => {
         entered = true;
@@ -52,23 +56,6 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
       tween.kill();
     };
   }, [open, scans.length]);
-
-  // Le rotor de la page tourne au ralenti, et prend de la vitesse quand on fait défiler.
-  useEffect(() => {
-    if (reducedMotion()) return;
-    let angle = 0;
-    let boost = 0;
-    let last = window.scrollY;
-    const tick = () => {
-      const y = window.scrollY;
-      boost = Math.min(14, boost * 0.94 + Math.abs(y - last) * 0.05);
-      last = y;
-      angle = (angle + 0.12 + boost) % 360;
-      disc.current?.setAttribute("transform", `rotate(${angle})`);
-    };
-    gsap.ticker.add(tick);
-    return () => gsap.ticker.remove(tick);
-  }, []);
 
   // L'en-tête s'efface quand on descend et revient dès qu'on remonte.
   useEffect(() => {
@@ -82,32 +69,20 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Chaque panneau se découvre en entrant à l'écran.
-  useEffect(() => {
-    if (!open) return;
-    const rows = document.querySelectorAll(".panneau");
-    const watcher = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add("panneau--vu");
-            watcher.unobserve(entry.target);
-          }
-        }
-      },
-      { rootMargin: "0px 0px -8% 0px" },
-    );
-    rows.forEach((row) => watcher.observe(row));
-    return () => watcher.disconnect();
-  }, [open, scans.length]);
+  const move = (by: number) => {
+    const k = names.indexOf(active ?? "");
+    const next = names[Math.max(0, Math.min(names.length - 1, k + by))];
+    setChosen(next);
+    document.querySelector<HTMLElement>(`[data-panneau="${next}"]`)?.focus();
+  };
 
   return (
     <main className={`planche${open ? " planche--ouverte" : ""}`} id="haut">
       <div className="seuil" aria-hidden="true">
-        <Rotor ref={starter} className="seuil__rotor" />
         <span className="seuil__compte" ref={count}>
           00
         </span>
+        <span className="seuil__filet" ref={line} />
       </div>
 
       <header className={`entete${tucked ? " entete--rentree" : ""}`}>
@@ -116,82 +91,98 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
           Ressuage
         </a>
         <nav className="entete__menu" aria-label="Sections">
-          <a href="#planche">Scans</a>, <a href="#methode">Méthode</a>, <a href="#donnees">Données</a>
+          <a href="#haut">Pièces</a>, <a href="#methode">Méthode</a>, <a href="#donnees">Données</a>
         </nav>
         <p className="entete__etat">{modelReady ? "Détecteur prêt" : "Détecteur absent"}</p>
       </header>
 
-      <section className="tete">
-        <Rotor ref={disc} detail blades={5} className="tete__rotor" />
-        <h1 className="titre">
-          <span className="titre__masque">
-            <span>Ressuage</span>
-          </span>
-          <span className="titre__masque titre__masque--second">
-            <span>numérique</span>
-          </span>
-        </h1>
-        <div className="tete__bas">
-          <p className="tete__texte">Contrôle des carlingues d'hélicoptère, sur ce poste.</p>
-          <dl className="tete__chiffres">
-            <div>
-              <dt>Scans</dt>
-              <dd>{two(scans.length)}</dd>
-            </div>
-            <div>
-              <dt>Panneaux</dt>
-              <dd>{two(panels.size)}</dd>
-            </div>
-            <div>
-              <dt>Contrôlés</dt>
-              <dd>{two(analysed)}</dd>
-            </div>
-          </dl>
+      <section className="accueil">
+        <div className="index">
+          <h1 className="index__titre">Contrôle des carlingues</h1>
+          <div className="index__tete" aria-hidden="true">
+            <span />
+            <span>Panneau</span>
+            <span>Scans</span>
+            <span>Contrôlés</span>
+            <span>Annotations</span>
+          </div>
+          <ul
+            className="index__liste"
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown") move(1);
+              else if (event.key === "ArrowUp") move(-1);
+              else return;
+              event.preventDefault();
+            }}
+          >
+            {names.map((panel, k) => {
+              const list = panels.get(panel)!;
+              const done = list.filter((s) => s.status === "analyse").length;
+              const marks = list.reduce((n, s) => n + s.annotated, 0);
+              return (
+                <li key={panel} style={{ "--i": k } as React.CSSProperties}>
+                  <button
+                    type="button"
+                    data-panneau={panel}
+                    className={`index__ligne${panel === active ? " index__ligne--active" : ""}`}
+                    aria-current={panel === active}
+                    onPointerEnter={() => setChosen(panel)}
+                    onFocus={() => setChosen(panel)}
+                    onClick={() => setChosen(panel)}
+                  >
+                    <span className="index__num">{two(k + 1)}</span>
+                    <span className="index__nom">{panel.replace("_", " ")}</span>
+                    <span>{list.length}</span>
+                    <span>{done || "—"}</span>
+                    <span>{marks || "—"}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {!modelReady && (
+            <p className="avis">
+              Le modèle de détection n'a pas encore été produit : les pièces se parcourent, mais le contrôle ne
+              peut pas être lancé. Voir le README.
+            </p>
+          )}
         </div>
-        {!modelReady && (
-          <p className="avis">
-            Le modèle de détection n'a pas encore été produit : les pièces se parcourent, mais le contrôle ne peut
-            pas être lancé. Voir le README.
-          </p>
+
+        {active && (
+          <div className="scene" key={active} data-nombre={shown.length > 2 ? "plusieurs" : "peu"}>
+            <ul className="scene__bandes">
+              {shown.map((scan, k) => (
+                <li key={scan.id} style={{ "--i": k } as React.CSSProperties}>
+                  <button
+                    type="button"
+                    className="bande"
+                    onClick={(event) => onOpen(scan, event.currentTarget.querySelector("img")!)}
+                  >
+                    <span
+                      className="bande__image"
+                      style={{ aspectRatio: `${Math.max(scan.width, scan.height)} / ${Math.min(scan.width, scan.height)}` }}
+                    >
+                      <img src={overviewUrl(scan.id)} alt="" decoding="async" />
+                    </span>
+                    <span className="bande__legende">
+                      <span className="bande__nom">{scan.name}</span>
+                      <span className="bande__mesure">
+                        {thousands(Math.max(scan.width, scan.height))} × {thousands(Math.min(scan.width, scan.height))}
+                      </span>
+                      <span className="bande__etat">
+                        {scan.status === "analyse" ? "Contrôlé" : scan.status === "en_cours" ? "En cours" : "À contrôler"}
+                      </span>
+                      <span className="bande__fleche" aria-hidden="true">
+                        →
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </section>
-
-      <div id="planche" />
-      {[...panels.entries()].map(([panel, list], index) => (
-        <section key={panel} className="panneau" aria-label={`Panneau ${panel}`}>
-          <div className="panneau__tete">
-            <span className="panneau__indice">{two(index + 1)}</span>
-            <h2 className="panneau__nom">{panel.replace("_", " ")}</h2>
-          </div>
-          <ul className="panneau__scans">
-            {list.map((scan, k) => (
-              <li key={scan.id} style={{ "--i": k } as React.CSSProperties}>
-                <button
-                  type="button"
-                  className="bande"
-                  onClick={(event) => onOpen(scan, event.currentTarget.querySelector("img")!)}
-                >
-                  <span
-                    className="bande__image"
-                    style={{ aspectRatio: `${Math.max(scan.width, scan.height)} / ${Math.min(scan.width, scan.height)}` }}
-                  >
-                    <img src={overviewUrl(scan.id)} alt="" loading="lazy" decoding="async" />
-                  </span>
-                  <span className="bande__legende">
-                    <span className="bande__nom">{scan.name}</span>
-                    <span className="bande__mesure">
-                      {thousands(Math.max(scan.width, scan.height))} × {thousands(Math.min(scan.width, scan.height))}
-                    </span>
-                    <span className="bande__etat">
-                      {scan.status === "analyse" ? "Contrôlé" : scan.status === "en_cours" ? "En cours" : ""}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
 
       <footer className="pied">
         <div className="pied__colonnes">
