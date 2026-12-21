@@ -27,6 +27,11 @@ splits/                    découpages en lots, versionnés
   mélangés ; un rectangle n'est pas un masque précis. Une annotation ne se reporte jamais d'une
   acquisition à une autre.
 - Classes : `corrosion`, `pit_corrosion`, `dark_spots`, `scratch`, `abrasion`, `indent`, `unknown`.
+- **Les annotations sont très incomplètes** (confirmé le 2026-12-21) : l'annotateur a marqué les
+  plus gros défauts visibles, pas tous. Une tuile `healthy` signifie « sans défaut annoté », pas
+  « saine ». Le taux de fausses alarmes est donc un majorant, et les exemples négatifs
+  d'apprentissage sont bruités. Juger si une zone est un défaut demande l'annotateur ou un
+  expert métier.
 - Détail des constats : `specs/001-socle-donnees/research.md`.
 
 ## Règles de méthode (non négociables)

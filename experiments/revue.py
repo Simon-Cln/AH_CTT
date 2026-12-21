@@ -2,7 +2,9 @@
 
 Pour chaque scan mesurable, montre les tuiles « saines » les plus suspectes selon le modèle,
 avec les cases qui ont déclenché le score. On y coche ce qu'on voit réellement (corrosion,
-autre défaut, sain), puis on exporte les réponses en CSV.
+autre défaut, sain), puis on exporte les réponses en CSV. La page est destinée à l'annotateur ou
+à un expert métier : l'annotation ne couvrant que les plus gros défauts, une partie de ces
+« fausses alarmes » sont de vrais défauts.
 
 Lancer, après `probe_dino.py` :
     uv run --group ml python experiments/revue.py --method probe-dinov2-s14
@@ -57,9 +59,12 @@ dialog::backdrop { background: rgba(0, 0, 0, .8); }
 <h1>Revue des fausses alarmes : __METHOD__</h1>
 <p class="note">Page locale. Les images ne quittent pas ce poste. Les réponses sont gardées dans
 ce navigateur et s'exportent en CSV.</p>
-<p>Ces tuiles n'ont <strong>aucun défaut annoté</strong>, mais le modèle les juge suspectes. Les
-cadres bleus marquent les zones qui ont déclenché le score. Pour chacune, indique ce que tu vois
-vraiment. Un clic sur l'image l'agrandit.</p>
+<p>Cette page s'adresse à l'annotateur ou à un expert des défauts de surface. Ces tuiles n'ont
+<strong>aucun défaut annoté</strong>, mais le modèle les juge suspectes. Pour chacune, indiquez
+ce que vous voyez réellement. Un clic sur l'image l'agrandit.</p>
+<p class="note">Les cadres bleus marquent toujours les dix zones où le modèle réagit le plus
+dans la tuile, même quand cette réaction est faible : un cadre ne signifie pas qu'il y a un
+défaut à cet endroit.</p>
 <h2>Repère : de la corrosion annotée, bien notée par le modèle</h2>
 <p class="note">Contour jaune : l'annotation. À titre de comparaison, sans question.</p>
 <div class="grid">__EXAMPLES__</div>

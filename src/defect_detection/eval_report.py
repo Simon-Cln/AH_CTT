@@ -66,6 +66,10 @@ def build_eval_report(result: dict) -> str:
         "acquisition. « Écartés » : défauts de corrosion dont le scan n'a pas assez de tuiles "
         "saines pour être mesuré.",
         "",
+        "Une « fausse alarme » est une alarme sur une tuile sans défaut annoté. L'annotation ne "
+        "couvre que les plus gros défauts visibles : une partie de ces alarmes tombe sur de vrais "
+        "défauts non annotés, et le taux de fausses alarmes est donc un majorant.",
+        "",
     ]
 
     if result["warnings"]:

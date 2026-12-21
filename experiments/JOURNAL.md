@@ -16,6 +16,13 @@ fausses alarmes sur les tuiles saines. Les résultats détaillés sont dans
 | `knn-dinov2-s14` | `6b69ba4` | 3 / 155 (1,9 %) | 23 / 155 (14,8 %) | — |
 | `probe-dinov2-s14` | `ab2300b` | 64 / 155 (41,3 %) | 117 / 155 (75,5 %) | 65,7 % ± 25,7 |
 
+**À lire avec ces chiffres** (information du 2026-12-21) : l'annotateur n'a marqué que les
+plus gros défauts visibles, et il en manque beaucoup. Les tuiles « saines » contiennent donc des
+défauts non annotés. Conséquences : le taux de fausses alarmes est un majorant, la part de
+défauts retrouvés ne porte que sur les gros défauts annotés, et les exemples négatifs
+d'apprentissage sont bruités. La page `experiments/revue.py` sert à faire juger les alarmes non
+annotées par l'annotateur ou un expert ; elle n'a pas encore été remplie.
+
 ## Résultats obsolètes (protocole 002 : seuil par lot)
 
 Conservés pour mémoire. Ils comparaient les défauts de `F_1-03` aux tuiles saines d'un autre

@@ -36,7 +36,9 @@ individuels, et manque les petits défauts isolés. Détail, vérifications et l
   1 024 px.
 - Un nom de fichier n'identifie pas un scan : des fichiers de même nom sont parfois des scans
   différents de la même pièce. Les images sont donc regroupées par comparaison de contenu.
-- Les annotations sont incomplètes : une zone non annotée n'est pas forcément saine.
+- Les annotations sont très incomplètes : seuls les plus gros défauts visibles sont marqués.
+  Une tuile « saine » est une tuile sans défaut annoté ; le taux de fausses alarmes est donc un
+  majorant.
 
 Le détail des constats est dans
 [specs/001-socle-donnees/research.md](specs/001-socle-donnees/research.md).
