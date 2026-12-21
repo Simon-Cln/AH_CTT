@@ -1,0 +1,218 @@
+"""Outil de détection, avec un descripteur factice (aucun modèle lourd)."""
+
+import numpy as np
+import pytest
+
+from conftest import save, snapshot
+from defect_detection import detect_cli, io
+from defect_detection.detect import (
+    detect_scan,
+    find_zones,
+    load_model,
+    response_map,
+    threshold_for_share,
+)
+
+W, H, TILE, OVERLAP, CELL = 96, 160, 32, 8, 8
+INFO = {
+    "name": "essai",
+    "descriptor": {"model": "factice", "input_size": 32, "crops": 1},
+    "tile_size": TILE,
+    "overlap": OVERLAP,
+    "training": {"target": "all", "n_defects": 3, "n_panels": 1, "panels": ["C_1"]},
+    "code_version": "abc1234",
+    "cross_validation": {"method": "essai-cv", "per_tile": "164 / 206", "localized": "138 / 206"},
+}
+
+
+def describe(arrays: np.ndarray) -> np.ndarray:
+    """Descripteur factice : luminosité moyenne et contraste de chaque case de 8 px."""
+    b, h, w = arrays.shape
+    cells = arrays.reshape(b, h // CELL, CELL, w // CELL, CELL).astype(np.float32) / 255
+    mean, std = cells.mean(axis=(2, 4)), cells.std(axis=(2, 4))
+    return np.stack([mean, std], axis=-1).reshape(b, -1, 2)
+
+
+MODEL = {"w": np.array([-1.0, 0.0], dtype=np.float32), "b": 0.0, "info": INFO}  # sombre = suspect
+
+
+def scan_image() -> np.ndarray:
+    """Pièce claire, bande noire hors pièce à gauche, deux taches sombres."""
+    a = np.full((H, W), 200, dtype=np.uint8)
+    a[:, :32] = 0  # hors pièce
+    a[40:48, 48:56] = 40  # tache A : une case, la plus sombre
+    a[104:112, 72:88] = 80  # tache B : deux cases
+    return a
+
+
+@pytest.fixture
+def scan(tmp_path):
+    path = tmp_path / "raw" / "C_9.png"
+    save(path, scan_image())
+    return path
+
+
+def run(scan, tmp_path, share=0.02, name="out"):
+    return detect_scan(scan, MODEL, describe, share, tmp_path / name)
+
+
+def test_response_map_has_one_value_per_cell_and_none_outside_the_part():
+    heat, cell = response_map(scan_image(), describe, MODEL["w"], MODEL["b"], TILE, OVERLAP)
+    assert cell == CELL and heat.shape == (H // CELL, W // CELL)
+    assert np.isneginf(heat[:, :4]).all()  # bande noire
+    assert np.isfinite(heat[:, 4:]).all()
+    assert heat[5, 6] == pytest.approx(-40 / 255)  # tache A
+    assert heat[13, 9] == pytest.approx(-80 / 255) and heat[0, 5] == pytest.approx(-200 / 255)
+
+
+def test_zones_are_ranked_and_written(scan, tmp_path):
+    summary = run(scan, tmp_path)
+    zones = io.read_csv(tmp_path / "out" / "zones.csv")
+    assert [(z["rank"], z["x0"], z["y0"], z["x1"], z["y1"]) for z in zones] == [
+        ("1", "48", "40", "56", "48"),
+        ("2", "72", "104", "88", "112"),
+    ]
+    assert [(z["n_cells"], z["area_px"]) for z in zones] == [("1", "64"), ("2", "128")]
+    assert float(zones[0]["score"]) > float(zones[1]["score"])
+    assert summary["n_zones"] == 2 and summary["flagged_cells"] == 3
+    assert summary["part_cells"] == 160 and summary["cell_px"] == CELL
+    assert (summary["width"], summary["height"], summary["scan"]) == (W, H, "C_9.png")
+    assert (tmp_path / "out" / "carte.jpg").stat().st_size > 0
+    assert io.read_json(tmp_path / "out" / "resume.json") == summary
+
+
+def test_zones_stay_inside_the_image_and_on_the_part(scan, tmp_path):
+    run(scan, tmp_path, share=1.0)
+    for z in io.read_csv(tmp_path / "out" / "zones.csv"):
+        assert 32 <= int(z["x0"]) < int(z["x1"]) <= W and 0 <= int(z["y0"]) < int(z["y1"]) <= H
+
+
+def test_two_runs_are_identical_and_the_scan_is_untouched(scan, tmp_path):
+    before = snapshot(scan.parent)
+    run(scan, tmp_path, name="a")
+    run(scan, tmp_path, name="b")
+    for name in ("zones.csv", "resume.json"):
+        assert (tmp_path / "a" / name).read_bytes() == (tmp_path / "b" / name).read_bytes()
+    assert snapshot(scan.parent) == before
+
+
+def test_share_sets_how_much_is_flagged(scan, tmp_path):
+    strict, wide = run(scan, tmp_path, 0.01, "strict"), run(scan, tmp_path, 0.02, "wide")
+    assert (strict["flagged_cells"], wide["flagged_cells"]) == (1, 3)
+    for s in (strict, wide):
+        assert s["share_flagged"] <= s["share_requested"]
+    heat, cell = response_map(scan_image(), describe, MODEL["w"], MODEL["b"], TILE, OVERLAP)
+    small = np.isfinite(heat) & (heat > strict["threshold"])
+    large = np.isfinite(heat) & (heat > wide["threshold"])
+    assert (small & ~large).sum() == 0 and large.sum() > small.sum()
+
+
+def test_threshold_for_share():
+    heat = np.array([[5.0, 4.0, 4.0, 1.0, -np.inf]])
+    assert threshold_for_share(heat, 0.25) == (4.0, 1)
+    assert threshold_for_share(heat, 0.5) == (4.0, 1)  # les ex æquo du seuil ne passent pas
+    assert threshold_for_share(heat, 0.75) == (1.0, 3)
+    assert threshold_for_share(heat, 1.0) == (-np.inf, 4)
+    assert threshold_for_share(heat, 0.1) == (None, 0)
+
+
+def test_find_zones_groups_neighbours_by_a_side():
+    heat = np.array([[9.0, 9.0, 0.0], [0.0, 0.0, 8.0], [7.0, 0.0, 8.0]])
+    zones = find_zones(heat, 1.0, 10, 30, 30)
+    assert [(z["rank"], z["n_cells"], z["x0"], z["y0"], z["x1"], z["y1"]) for z in zones] == [
+        (1, 2, 0, 0, 20, 10),
+        (2, 2, 20, 10, 30, 30),  # ne touche la première que par un coin
+        (3, 1, 0, 20, 10, 30),
+    ]
+    assert find_zones(heat, None, 10, 30, 30) == []
+
+
+def test_nothing_to_flag_is_not_an_error(scan, tmp_path):
+    summary = run(scan, tmp_path, share=0.001)
+    assert summary["n_zones"] == 0 and summary["threshold"] is None
+    assert io.read_csv(tmp_path / "out" / "zones.csv") == []
+
+
+@pytest.mark.parametrize("share", [0, -0.1, 1.5, True, "0.1"])
+def test_invalid_share_is_refused(scan, tmp_path, share):
+    with pytest.raises(io.UsageError, match="part de surface"):
+        run(scan, tmp_path, share=share)
+    assert not (tmp_path / "out").exists()
+
+
+def test_warning_when_the_panel_was_used_for_training(tmp_path):
+    seen, new = tmp_path / "raw" / "C_1-gamma_2.png", tmp_path / "raw" / "C_9.png"
+    save(seen, scan_image())
+    save(new, scan_image())
+    assert any("C_1 a servi" in w for w in run(seen, tmp_path, name="seen")["warnings"])
+    assert run(new, tmp_path, name="new")["warnings"] == []
+
+
+def test_summary_says_what_the_result_is_worth(scan, tmp_path):
+    summary = run(scan, tmp_path)
+    text = " ".join(summary["reading"])
+    assert "pas des défauts certifiés" in text and "signale toujours quelque chose" in text
+    assert "164 / 206" in text and "138 / 206" in text
+    assert summary["model"] == INFO
+
+
+def test_scan_without_any_part(tmp_path):
+    path = tmp_path / "raw" / "C_9.png"
+    save(path, np.zeros((H, W), dtype=np.uint8))
+    summary = run(path, tmp_path)
+    assert summary["n_zones"] == 0 and summary["part_cells"] == 0
+    assert any("aucune pièce" in w for w in summary["warnings"])
+
+
+def test_unusable_scans_are_refused(tmp_path):
+    small = tmp_path / "raw" / "C_9.png"
+    save(small, np.full((16, 16), 200, dtype=np.uint8))
+    with pytest.raises(io.UsageError, match="trop petit"):
+        run(small, tmp_path)
+    broken = tmp_path / "raw" / "C_8.png"
+    broken.write_bytes(b"pas une image")
+    with pytest.raises(io.UsageError, match="inutilisable"):
+        run(broken, tmp_path)
+    with pytest.raises(io.UsageError, match="introuvable"):
+        run(tmp_path / "raw" / "absent.png", tmp_path)
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.fixture
+def model_dir(tmp_path):
+    folder = tmp_path / "models" / "essai"
+    folder.mkdir(parents=True)
+    np.savez(folder / "model.npz", w=MODEL["w"], b=np.array([0.0], dtype=np.float32))
+    io.write_json(folder / "model.json", INFO)
+    return folder
+
+
+def test_model_is_read_back_or_its_absence_explained(model_dir, tmp_path):
+    model = load_model(model_dir)
+    assert model["info"] == INFO and model["b"] == 0.0 and np.array_equal(model["w"], MODEL["w"])
+    with pytest.raises(io.UsageError, match="probe_dino.py.*--final"):
+        load_model(tmp_path / "models" / "absent")
+
+
+def test_command(scan, model_dir, tmp_path, capsys):
+    def factory(info):
+        assert info == INFO
+        return describe
+
+    out = tmp_path / "detections"
+    base = ["scan", str(scan), "--model-dir", str(model_dir), "--raw-dir", str(scan.parent)]
+    assert detect_cli.main([*base, "--out-dir", str(out), "--share", "0.02"], factory) == 0
+    assert "2 zones suspectes" in capsys.readouterr().out
+    assert sorted(p.name for p in out.iterdir()) == ["carte.jpg", "resume.json", "zones.csv"]
+
+    before = snapshot(scan.parent)
+    assert detect_cli.main([*base, "--out-dir", str(scan.parent / "sortie")], factory) == 2
+    assert "données brutes" in capsys.readouterr().err and snapshot(scan.parent) == before
+    assert (
+        detect_cli.main(
+            [*base[:2], "--model-dir", str(tmp_path / "x"), "--out-dir", str(out)], factory
+        )
+        == 2
+    )
+    assert detect_cli.main(["scan", "absent.png", "--model-dir", str(model_dir)], factory) == 2
+    assert detect_cli.main([*base, "--out-dir", str(out), "--share", "2"], factory) == 2

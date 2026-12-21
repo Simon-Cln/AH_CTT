@@ -11,6 +11,7 @@ dependencies = [
 [project.scripts]
 defects-data = "defect_detection.cli:main"
 defects-eval = "defect_detection.eval_cli:main"
+defects-detect = "defect_detection.detect_cli:main"
 
 [dependency-groups]
 dev = ["ruff", "pytest"]

@@ -5,13 +5,9 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
-import timm
-import torch
-import torch.nn.functional as F  # noqa: N812
 
+from defect_detection.describe import Describer  # noqa: F401  (réexporté pour les expériences)
 from defect_detection.pixels import open_pixels
-
-MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
 
 def tiles_by_acquisition(tiles: list[dict]) -> dict[str, dict[int, list[dict]]]:
@@ -40,31 +36,6 @@ def batches(raw_dir: Path, catalog: dict, tiles: list[dict], batch_size: int):
                     meta, arrays = [], []
         if meta:  # on ne mélange jamais deux acquisitions dans un lot
             yield meta, np.stack(arrays)
-
-
-class Describer:
-    def __init__(self, model_name: str, input_size: int, device: str):
-        self.device = device
-        self.input_size = input_size
-        self.model = (
-            timm.create_model(model_name, pretrained=True, img_size=input_size, num_classes=0)
-            .eval()
-            .to(device)
-        )
-        self.prefix = self.model.num_prefix_tokens
-        self.mean = torch.tensor(MEAN, device=device).view(1, 3, 1, 1)
-        self.std = torch.tensor(STD, device=device).view(1, 3, 1, 1)
-
-    @torch.no_grad()
-    def __call__(self, arrays: np.ndarray) -> torch.Tensor:
-        """Descripteurs normalisés [B, N, C] des tuiles en niveaux de gris [B, H, W]."""
-        x = torch.from_numpy(np.ascontiguousarray(arrays)).to(self.device).float().div(255)
-        x = F.interpolate(
-            x[:, None], size=self.input_size, mode="bilinear", antialias=True, align_corners=False
-        )
-        x = (x.expand(-1, 3, -1, -1) - self.mean) / self.std
-        tokens = self.model.forward_features(x)[:, self.prefix :]
-        return F.normalize(tokens, dim=-1)
 
 
 def progress(step: str, done: int, added: int, total: int, start: float) -> int:
