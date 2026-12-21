@@ -1,0 +1,141 @@
+"""Niveaux de zoom d'un scan et découpage en morceaux d'image pour l'affichage.
+
+Le niveau `k` est le scan réduit d'un facteur `2^k` par moyennes successives. Les niveaux
+réduits sont écrits une fois dans un dossier de cache ; le niveau 0 est le scan lui-même, lu par
+fenêtres. Rien n'est écrit dans les données brutes.
+"""
+
+import io as _io
+import math
+import threading
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from .pixels import open_pixels
+
+TILE = 512  # côté d'un morceau d'image, en pixels
+MIN_SIDE = 512  # on arrête de réduire quand le petit côté passe sous cette taille
+JPEG_QUALITY = 85
+
+
+def halve(pixels: np.ndarray, out: np.ndarray, rows_per_step: int = 2048) -> None:
+    """Écrit dans `out` l'image réduite de moitié par moyenne de blocs 2 x 2, par bandes."""
+    hh, ww = out.shape
+    for i in range(0, hh, rows_per_step):
+        n = min(rows_per_step, hh - i)
+        block = np.asarray(pixels[2 * i : 2 * (i + n), : 2 * ww], dtype=np.uint16)
+        out[i : i + n] = (block.reshape(n, 2, ww, 2).sum(axis=(1, 3)) + 2) // 4
+
+
+def n_levels(width: int, height: int) -> int:
+    """Nombre de niveaux réduits à construire (le niveau 0 non compris)."""
+    k = 0
+    while min(width >> (k + 1), height >> (k + 1)) >= MIN_SIDE:
+        k += 1
+    return k
+
+
+class Pyramid:
+    """Accès aux morceaux d'image d'un scan, à tous les niveaux de zoom.
+
+    `coarse`, s'il est donné, est une version déjà réduite du scan (d'un facteur
+    `coarse_factor`, puissance de 2). Elle sert les vues d'ensemble tant que les niveaux ne sont
+    pas construits, pour que la pièce s'affiche sans attendre la lecture du scan.
+    """
+
+    def __init__(
+        self,
+        path: str | Path,
+        cache_dir: str | Path,
+        width: int,
+        height: int,
+        coarse: np.ndarray | None = None,
+        coarse_factor: int = 1,
+    ):
+        self.path, self.cache_dir = Path(path), Path(cache_dir)
+        self.width, self.height = width, height
+        self.n_reduced = n_levels(width, height)
+        self.max_level = max(0, math.ceil(math.log2(max(width, height))))
+        self._coarse = None if coarse is None else np.clip(np.rint(coarse), 0, 255).astype(np.uint8)
+        self._coarse_k = int(math.log2(coarse_factor)) if coarse is not None else None
+        self._levels: list[np.ndarray] = []
+        self._lock = threading.Lock()
+
+    def _level(self, k: int) -> np.ndarray:
+        """Niveau `k`, construit et mis en cache au besoin (ainsi que ceux qui le précèdent)."""
+        with self._lock:
+            if not self._levels:
+                self._levels.append(open_pixels(self.path))
+            while len(self._levels) <= k:
+                j = len(self._levels)
+                target = self.cache_dir / f"L{j}.npy"
+                if not target.exists():
+                    self.cache_dir.mkdir(parents=True, exist_ok=True)
+                    prev = self._levels[j - 1]
+                    partial = target.with_suffix(".partiel.npy")
+                    out = np.lib.format.open_memmap(
+                        partial,
+                        mode="w+",
+                        dtype=np.uint8,
+                        shape=(prev.shape[0] // 2, prev.shape[1] // 2),
+                    )
+                    halve(prev, out)
+                    out.flush()
+                    del out
+                    partial.rename(target)  # jamais de niveau à moitié écrit sous son vrai nom
+                self._levels.append(np.load(target, mmap_mode="r"))
+            return self._levels[k]
+
+    def build(self) -> None:
+        """Construit tous les niveaux réduits (appelé en tâche de fond à l'ouverture)."""
+        self._level(self.n_reduced)
+
+    @property
+    def built(self) -> bool:
+        return len(self._levels) > self.n_reduced
+
+    def describe(self) -> dict:
+        return {
+            "width": self.width,
+            "height": self.height,
+            "tile_size": TILE,
+            "max_level": self.max_level,
+            "min_level": max(0, self.max_level - self.n_reduced - 3),
+        }
+
+    def region(self, level: int, col: int, row: int) -> np.ndarray | None:
+        """Pixels du morceau `(col, row)` au niveau d'affichage `level`, ou None s'il n'existe pas.
+
+        Le niveau d'affichage suit la convention des images à zoom profond : `max_level` est
+        le scan entier, chaque niveau inférieur le réduit de moitié.
+        """
+        k = self.max_level - level
+        if k < 0 or level < 0 or col < 0 or row < 0:
+            return None
+        source_k = min(k, self.n_reduced)
+        if self._coarse is not None and k >= self._coarse_k and not self.built:
+            base, source_k = self._coarse, self._coarse_k  # vue d'ensemble immédiate
+        else:
+            base = self._level(source_k)
+        extra = 1 << (k - source_k)  # réduction restante, sur un petit tableau
+        x0, y0 = col * TILE * extra, row * TILE * extra
+        if x0 >= base.shape[1] or y0 >= base.shape[0]:
+            return None
+        part = np.asarray(base[y0 : y0 + TILE * extra, x0 : x0 + TILE * extra])
+        if extra > 1:
+            h, w = part.shape[0] // extra, part.shape[1] // extra
+            if h == 0 or w == 0:
+                return None
+            part = part[: h * extra, : w * extra].reshape(h, extra, w, extra).mean(axis=(1, 3))
+        return part.astype(np.uint8)
+
+    def tile(self, level: int, col: int, row: int) -> bytes | None:
+        """Le morceau en JPEG, ou None."""
+        part = self.region(level, col, row)
+        if part is None:
+            return None
+        buffer = _io.BytesIO()
+        Image.fromarray(part).save(buffer, format="JPEG", quality=JPEG_QUALITY)
+        return buffer.getvalue()

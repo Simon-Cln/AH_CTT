@@ -12,37 +12,7 @@ from defect_detection.detect import (
     response_map,
     threshold_for_share,
 )
-
-W, H, TILE, OVERLAP, CELL = 96, 160, 32, 8, 8
-INFO = {
-    "name": "essai",
-    "descriptor": {"model": "factice", "input_size": 32, "crops": 1},
-    "tile_size": TILE,
-    "overlap": OVERLAP,
-    "training": {"target": "all", "n_defects": 3, "n_panels": 1, "panels": ["C_1"]},
-    "code_version": "abc1234",
-    "cross_validation": {"method": "essai-cv", "per_tile": "164 / 206", "localized": "138 / 206"},
-}
-
-
-def describe(arrays: np.ndarray) -> np.ndarray:
-    """Descripteur factice : luminosité moyenne et contraste de chaque case de 8 px."""
-    b, h, w = arrays.shape
-    cells = arrays.reshape(b, h // CELL, CELL, w // CELL, CELL).astype(np.float32) / 255
-    mean, std = cells.mean(axis=(2, 4)), cells.std(axis=(2, 4))
-    return np.stack([mean, std], axis=-1).reshape(b, -1, 2)
-
-
-MODEL = {"w": np.array([-1.0, 0.0], dtype=np.float32), "b": 0.0, "info": INFO}  # sombre = suspect
-
-
-def scan_image() -> np.ndarray:
-    """Pièce claire, bande noire hors pièce à gauche, deux taches sombres."""
-    a = np.full((H, W), 200, dtype=np.uint8)
-    a[:, :32] = 0  # hors pièce
-    a[40:48, 48:56] = 40  # tache A : une case, la plus sombre
-    a[104:112, 72:88] = 80  # tache B : deux cases
-    return a
+from fakes import CELL, INFO, MODEL, OVERLAP, TILE, H, W, describe, scan_image
 
 
 @pytest.fixture
