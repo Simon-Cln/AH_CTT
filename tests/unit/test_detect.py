@@ -296,3 +296,92 @@ def test_invalid_grouping_settings_are_refused(scan, tmp_path, merge_distance, m
     with pytest.raises(io.UsageError, match="regroupement|taille minimale"):
         run(scan, tmp_path, merge_distance=merge_distance, min_cells=min_cells)
     assert not (tmp_path / "out").exists()
+
+
+# --- Regroupement rapide (008) : mêmes zones que le parcours case par case -----------
+
+
+def reference_zones(heat, cut, cell, width, height, merge_distance, min_cells):
+    """Parcours case par case de 007, gardé ici comme référence."""
+    mask = np.isfinite(heat) & (heat > cut)
+    reach = merge_distance // cell
+    if reach <= 0:
+        offsets = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+    else:
+        span = range(-reach, reach + 1)
+        offsets = [(di, dj) for di in span for dj in span if (di, dj) != (0, 0)]
+    seen = np.zeros_like(mask)
+    zones, n_dropped, cells_dropped = [], 0, 0
+    for i0, j0 in zip(*np.nonzero(mask), strict=True):
+        if seen[i0, j0]:
+            continue
+        stack, members = [(int(i0), int(j0))], []
+        seen[i0, j0] = True
+        while stack:
+            i, j = stack.pop()
+            members.append((i, j))
+            for di, dj in offsets:
+                a, c = i + di, j + dj
+                if (
+                    0 <= a < mask.shape[0]
+                    and 0 <= c < mask.shape[1]
+                    and mask[a, c]
+                    and not seen[a, c]
+                ):
+                    seen[a, c] = True
+                    stack.append((a, c))
+        if len(members) < min_cells:
+            n_dropped, cells_dropped = n_dropped + 1, cells_dropped + len(members)
+            continue
+        rows, cols = [m[0] for m in members], [m[1] for m in members]
+        zones.append(
+            (
+                min(cols) * cell,
+                min(rows) * cell,
+                min((max(cols) + 1) * cell, width),
+                min((max(rows) + 1) * cell, height),
+                len(members),
+                round(float(max(heat[m] for m in members)), 6),
+            )
+        )
+    return sorted(zones, key=lambda z: (-z[5], z[1], z[0])), n_dropped, cells_dropped
+
+
+@pytest.mark.parametrize("merge_distance", [0, 8, 16, 24, 32, 40])
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_fast_grouping_matches_the_cell_by_cell_walk(merge_distance, seed):
+    rng = np.random.default_rng(seed)
+    heat = rng.random((40, 55))
+    heat[rng.random(heat.shape) < 0.1] = -np.inf  # hors pièce
+    heat[:3, :4] = 0.99  # un amas dans un coin, pour les effets de bord
+    for min_cells in (1, 3):
+        zones, dropped = find_zones(heat, 0.9, 8, 55 * 8, 40 * 8, merge_distance, min_cells)
+        got = [(z["x0"], z["y0"], z["x1"], z["y1"], z["n_cells"], z["score"]) for z in zones]
+        want, n_dropped, cells_dropped = reference_zones(
+            heat, 0.9, 8, 55 * 8, 40 * 8, merge_distance, min_cells
+        )
+        assert got == want
+        assert dropped == {"n_zones_dropped": n_dropped, "dropped_cells": cells_dropped}
+
+
+def test_progress_is_reported_batch_by_batch():
+    seen = []
+    heat, cell = response_map(
+        scan_image(),
+        describe,
+        MODEL["w"],
+        MODEL["b"],
+        TILE,
+        OVERLAP,
+        batch_size=4,
+        on_batch=seen.append,
+    )
+    assert len(seen) > 1 and seen[-1]["done"] <= seen[-1]["total"] == 4 * 7
+    assert [b["done"] for b in seen] == sorted(b["done"] for b in seen)
+    assert all((b["cell"], b["cells"], b["rows"], b["cols"]) == (CELL, 4, 20, 12) for b in seen)
+    rebuilt = np.full(heat.shape, -np.inf, dtype=np.float32)
+    for b in seen:
+        for i, j, values in b["tiles"]:
+            view = rebuilt[i : i + 4, j : j + 4]
+            np.maximum(view, values[: view.shape[0], : view.shape[1]], out=view)
+    assert np.array_equal(rebuilt, heat)  # les lots suffisent à reconstruire la carte

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
+from scipy import ndimage
 
 from . import io
 from .catalog import panel_id
@@ -59,11 +60,17 @@ def response_map(
     tile_size: int,
     overlap: int,
     batch_size: int = 32,
+    on_batch: Callable[[dict], None] | None = None,
 ) -> tuple[np.ndarray, int]:
     """(carte de réponse, côté d'une case en pixels).
 
     La carte a une valeur par case du scan ; `-inf` hors pièce. Là où deux tuiles se
     recouvrent, la case garde la réponse la plus forte.
+
+    `on_batch`, s'il est donné, est appelé après chaque lot de tuiles avec : `cell` (côté d'une
+    case), `cells` (cases par côté de tuile), `rows`, `cols` (dimensions de la carte),
+    `tiles` (liste de `(ligne, colonne, valeurs)` en cases), `done` et `total` (tuiles
+    parcourues, tuiles du scan).
     """
     height, width = pixels.shape
     try:
@@ -74,6 +81,8 @@ def response_map(
     heat: np.ndarray | None = None
     cell = 0
     cells = 0
+    visited = 0
+    total = len(xs) * len(ys)
 
     def flush(positions: list, tiles: list) -> None:
         nonlocal heat, cell, cells
@@ -91,15 +100,30 @@ def response_map(
             axis=(2, 4)
         ) >= MIN_PART
         values = np.where(on_part, logits.reshape(len(tiles), cells, cells), -np.inf)
+        placed = []
         for (x, y), v in zip(positions, values, strict=True):
             i, j = round(y / cell), round(x / cell)
             view = heat[i : i + cells, j : j + cells]
             np.maximum(view, v[: view.shape[0], : view.shape[1]], out=view)
+            placed.append((i, j, v))
+        if on_batch is not None:
+            on_batch(
+                {
+                    "cell": cell,
+                    "cells": cells,
+                    "rows": math.ceil(height / cell),
+                    "cols": math.ceil(width / cell),
+                    "tiles": placed,
+                    "done": visited,
+                    "total": total,
+                }
+            )
 
     positions, tiles = [], []
     for y in ys:
         band = np.asarray(pixels[y : y + tile_size])  # une bande à la fois en mémoire
         for x in xs:
+            visited += 1
             tile = band[:, x : x + tile_size]
             if not (tile > BG_LEVEL).any():
                 continue  # tuile entièrement hors pièce : inutile de la décrire
@@ -151,53 +175,48 @@ def find_zones(
     if cut is None:
         return [], dropped
     mask = np.isfinite(heat) & (heat > cut)
+    if not mask.any():
+        return [], dropped
     reach = merge_distance // cell
     if reach <= 0:  # voisinage par un côté
-        offsets = [(-1, 0), (1, 0), (0, -1), (0, 1)]
-    else:  # voisinage carré : toutes les cases à `reach` cases au plus
-        offsets = [
-            (di, dj)
-            for di in range(-reach, reach + 1)
-            for dj in range(-reach, reach + 1)
-            if (di, dj) != (0, 0)
-        ]
-    seen = np.zeros_like(mask)
+        labels, _ = ndimage.label(mask)
+    else:
+        # Deux cases sont liées si leur écart ne dépasse pas `reach` en ligne et en colonne.
+        # Élargies par une fenêtre de côté `reach`, elles se recouvrent ou se touchent (coin
+        # compris) exactement dans ce cas : on étiquette le masque élargi.
+        wide = ndimage.maximum_filter(mask, size=reach, mode="constant", cval=False)
+        labels, _ = ndimage.label(wide, structure=np.ones((3, 3), dtype=bool))
+    rows, cols = np.nonzero(mask)
+    values = heat[rows, cols].astype(np.float64)
+    _, zone = np.unique(labels[rows, cols], return_inverse=True)
+    n = int(zone.max()) + 1
+    count = np.bincount(zone, minlength=n)
+    top = np.full(n, -np.inf)
+    np.maximum.at(top, zone, values)
+    mean = np.bincount(zone, weights=values, minlength=n) / count
+    r0, r1 = np.full(n, rows.max() + 1), np.full(n, -1)
+    c0, c1 = np.full(n, cols.max() + 1), np.full(n, -1)
+    np.minimum.at(r0, zone, rows)
+    np.maximum.at(r1, zone, rows)
+    np.minimum.at(c0, zone, cols)
+    np.maximum.at(c1, zone, cols)
+
     zones = []
-    for i0, j0 in zip(*np.nonzero(mask), strict=True):
-        if seen[i0, j0]:
-            continue
-        stack, members = [(int(i0), int(j0))], []
-        seen[i0, j0] = True
-        while stack:
-            i, j = stack.pop()
-            members.append((i, j))
-            for di, dj in offsets:
-                a, c = i + di, j + dj
-                if (
-                    0 <= a < mask.shape[0]
-                    and 0 <= c < mask.shape[1]
-                    and mask[a, c]
-                    and not seen[a, c]
-                ):
-                    seen[a, c] = True
-                    stack.append((a, c))
-        if len(members) < min_cells:
+    for k in range(n):
+        if count[k] < min_cells:
             dropped["n_zones_dropped"] += 1
-            dropped["dropped_cells"] += len(members)
+            dropped["dropped_cells"] += int(count[k])
             continue
-        rows = [m[0] for m in members]
-        cols = [m[1] for m in members]
-        values = np.array([heat[m] for m in members], dtype=np.float64)
         zones.append(
             {
-                "x0": min(cols) * cell,
-                "y0": min(rows) * cell,
-                "x1": min((max(cols) + 1) * cell, width),
-                "y1": min((max(rows) + 1) * cell, height),
-                "area_px": len(members) * cell * cell,
-                "n_cells": len(members),
-                "score": round(float(values.max()), 6),
-                "mean_score": round(float(values.mean()), 6),
+                "x0": int(c0[k]) * cell,
+                "y0": int(r0[k]) * cell,
+                "x1": min((int(c1[k]) + 1) * cell, width),
+                "y1": min((int(r1[k]) + 1) * cell, height),
+                "area_px": int(count[k]) * cell * cell,
+                "n_cells": int(count[k]),
+                "score": round(float(top[k]), 6),
+                "mean_score": round(float(mean[k]), 6),
             }
         )
     zones.sort(key=lambda z: (-z["score"], z["y0"], z["x0"]))

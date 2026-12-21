@@ -28,3 +28,7 @@ __pycache__/
 .DS_Store
 .env
 .claude/settings.local.json
+
+# Site d'inspection
+web/node_modules/
+web/dist/
