@@ -10,6 +10,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
+import numpy as np
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -53,6 +54,14 @@ def create_app(state: AppState, site_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(404, "morceau d'image inexistant")
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
 
+    @app.get("/api/scans/{scan_id}/overview.jpg")
+    def overview(scan_id: str):
+        return Response(
+            state.pyramid(scan_id).overview(),
+            media_type="image/jpeg",
+            headers={"Cache-Control": "max-age=3600"},
+        )
+
     @app.post("/api/scans/{scan_id}/analysis")
     def analyse(scan_id: str):
         try:
@@ -76,9 +85,9 @@ def create_app(state: AppState, site_dir: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/scans/{scan_id}/heat")
     def heat(scan_id: str):
-        values, meta, _ = state.heat(scan_id)
+        values, meta = state.view_heat(scan_id)
         return Response(
-            values.astype("<f4").tobytes(),
+            np.ascontiguousarray(values, dtype="<f4").tobytes(),
             media_type="application/octet-stream",
             headers={
                 "X-Rows": str(values.shape[0]),

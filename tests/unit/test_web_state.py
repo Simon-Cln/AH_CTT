@@ -54,21 +54,27 @@ def test_analysis_streams_its_progress_and_is_kept(site):
     assert kinds[0] == "prepare" and kinds[1] == "start" and kinds[-1] == "done"
     assert set(kinds[2:-1]) == {"batch"} and len(kinds) > 4
     start = events[1]
-    assert (start["rows"], start["cols"], start["cell"], start["cells"]) == (20, 12, 8, 4)
+    # la pièce est affichée couchée : 12 lignes et 20 colonnes de cases
+    assert (start["rows"], start["cols"], start["cell"], start["cells"]) == (12, 20, 8, 4)
     done = [e["done"] for e in events if e["type"] == "batch"]
     assert done == sorted(done) and done[-1] <= start["total"]
 
     # Les lots suffisent à reconstruire la carte conservée.
-    rebuilt = np.full((20, 12), -np.inf, dtype=np.float32)
+    rebuilt = np.full((12, 20), -np.inf, dtype=np.float32)
     for e in events:
         if e["type"] != "batch":
             continue
-        values = np.frombuffer(base64.b64decode(e["data"]), dtype="<f4").reshape(-1, 4, 4)
-        for (i, j), v in zip(e["tiles"], values, strict=True):
-            view = rebuilt[i : i + 4, j : j + 4]
-            np.maximum(view, v[: view.shape[0], : view.shape[1]], out=view)
+        values = np.frombuffer(base64.b64decode(e["data"]), dtype="<f4")
+        offset = 0
+        for i, j, h, w in e["tiles"]:
+            block = values[offset : offset + h * w].reshape(h, w)
+            offset += h * w
+            assert i >= 0 and j >= 0 and i + h <= 12 and j + w <= 20
+            np.maximum(rebuilt[i : i + h, j : j + w], block, out=rebuilt[i : i + h, j : j + w])
+        assert offset == len(values)
     heat, meta, ordered = state.heat("C_9-01")
-    assert np.array_equal(rebuilt, heat)
+    assert np.array_equal(rebuilt, np.rot90(heat, 1))
+    assert np.array_equal(state.view_heat("C_9-01")[0], np.rot90(heat, 1))
     assert (meta["cell_px"], meta["rows"], meta["cols"], meta["part_cells"]) == (8, 20, 12, 160)
     assert len(ordered) == 160 and ordered[0] >= ordered[-1]
     json.dumps(events)  # tout événement se sérialise
@@ -100,6 +106,9 @@ def test_result_matches_the_command(site, tmp_path):
         for key in ("share_flagged", "threshold", "flagged_cells", "part_cells", "n_zones"):
             assert result[key] == expected[key], key
         assert result["n_zones_dropped"] == expected["n_zones_dropped"]
+    first = state.result("C_9-01", 0.02, 0, 1)["zones"][0]
+    assert [first[k] for k in ("x0", "y0", "x1", "y1")] == [48, 40, 56, 48]
+    assert first["view"] == [40, 40, 48, 48]  # même zone, pièce couchée
     assert state.result("C_9-01", 0.001)["zones"] == []
     assert state.result("C_9-01", 1.0)["everything"] is True
 

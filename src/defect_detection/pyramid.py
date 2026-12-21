@@ -37,6 +37,24 @@ def n_levels(width: int, height: int) -> int:
     return k
 
 
+def view_box(box: list, scan_width: int, rotated: bool) -> list:
+    """Boîte `[x0, y0, x1, y1]` du repère du scan vers le repère d'affichage."""
+    x0, y0, x1, y1 = box
+    return [y0, scan_width - x1, y1, scan_width - x0] if rotated else [x0, y0, x1, y1]
+
+
+def view_array(a: np.ndarray, rotated: bool) -> np.ndarray:
+    """Tableau du repère du scan vers le repère d'affichage (quart de tour si `rotated`)."""
+    return np.rot90(a, 1) if rotated else a
+
+
+def view_block(i: int, j: int, values: np.ndarray, cols: int, rotated: bool):
+    """Bloc de cases `(ligne, colonne, valeurs)` vers le repère d'affichage."""
+    if not rotated:
+        return i, j, values
+    return cols - (j + values.shape[1]), i, np.rot90(values, 1)
+
+
 class Pyramid:
     """Accès aux morceaux d'image d'un scan, à tous les niveaux de zoom.
 
@@ -58,6 +76,9 @@ class Pyramid:
         self.width, self.height = width, height
         self.n_reduced = n_levels(width, height)
         self.max_level = max(0, math.ceil(math.log2(max(width, height))))
+        self.rotated = (
+            height > width
+        )  # la pièce est affichée couchée : son grand axe à l'horizontale
         self._coarse = None if coarse is None else np.clip(np.rint(coarse), 0, 255).astype(np.uint8)
         self._coarse_k = int(math.log2(coarse_factor)) if coarse is not None else None
         self._levels: list[np.ndarray] = []
@@ -97,13 +118,34 @@ class Pyramid:
         return len(self._levels) > self.n_reduced
 
     def describe(self) -> dict:
+        """Dimensions dans le repère d'affichage, et celles du scan."""
         return {
-            "width": self.width,
-            "height": self.height,
+            "width": self.height if self.rotated else self.width,
+            "height": self.width if self.rotated else self.height,
+            "scan_width": self.width,
+            "scan_height": self.height,
+            "rotated": self.rotated,
             "tile_size": TILE,
             "max_level": self.max_level,
             "min_level": max(0, self.max_level - self.n_reduced - 3),
         }
+
+    def overview(self, max_side: int = 1600) -> bytes:
+        """La pièce entière, réduite, en JPEG (repère d'affichage)."""
+        if self._coarse is not None and not self.built:
+            base = self._coarse
+        else:
+            base = np.asarray(self._level(self.n_reduced))
+        base = view_array(base, self.rotated)
+        step = max(1, math.ceil(max(base.shape) / max_side))
+        if step > 1:
+            h, w = base.shape[0] // step, base.shape[1] // step
+            base = base[: h * step, : w * step].reshape(h, step, w, step).mean(axis=(1, 3))
+        buffer = _io.BytesIO()
+        Image.fromarray(np.ascontiguousarray(base).astype(np.uint8)).save(
+            buffer, format="JPEG", quality=JPEG_QUALITY
+        )
+        return buffer.getvalue()
 
     def region(self, level: int, col: int, row: int) -> np.ndarray | None:
         """Pixels du morceau `(col, row)` au niveau d'affichage `level`, ou None s'il n'existe pas.
@@ -119,6 +161,7 @@ class Pyramid:
             base, source_k = self._coarse, self._coarse_k  # vue d'ensemble immédiate
         else:
             base = self._level(source_k)
+        base = view_array(base, self.rotated)
         extra = 1 << (k - source_k)  # réduction restante, sur un petit tableau
         x0, y0 = col * TILE * extra, row * TILE * extra
         if x0 >= base.shape[1] or y0 >= base.shape[0]:

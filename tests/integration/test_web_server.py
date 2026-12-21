@@ -43,7 +43,10 @@ def test_scans_image_and_tiles(client):
     assert [s["id"] for s in body["scans"]] == ["C_1-01", "C_9-01"]
     assert body["model"]["name"] == "essai"
     info = c.get("/api/scans/C_9-01/image").json()
-    assert (info["width"], info["height"], info["tile_size"]) == (96, 160, 512)
+    assert (info["width"], info["height"], info["tile_size"]) == (160, 96, 512)  # pièce couchée
+    assert (info["scan_width"], info["scan_height"], info["rotated"]) == (96, 160, True)
+    overview = c.get("/api/scans/C_9-01/overview.jpg")
+    assert overview.status_code == 200 and overview.headers["content-type"] == "image/jpeg"
     tile = c.get(f"/api/scans/C_9-01/tiles/{info['max_level']}/0_0.jpg")
     assert tile.status_code == 200 and tile.headers["content-type"] == "image/jpeg"
     assert c.get(f"/api/scans/C_9-01/tiles/{info['max_level']}/5_0.jpg").status_code == 404
@@ -61,15 +64,18 @@ def test_analysis_then_heat_and_zones_match_the_detector(client):
 
     response = c.get("/api/scans/C_9-01/heat")
     rows, cols = int(response.headers["x-rows"]), int(response.headers["x-cols"])
-    heat = np.frombuffer(response.content, dtype="<f4").reshape(rows, cols)
-    assert (rows, cols, response.headers["x-cell"]) == (20, 12, "8")
+    shown = np.frombuffer(response.content, dtype="<f4").reshape(rows, cols)
+    assert (rows, cols, response.headers["x-cell"]) == (12, 20, "8")
+    heat = np.rot90(shown, -1)  # retour au repère du scan
 
     result = c.get(
         "/api/scans/C_9-01/zones", params={"share": 0.02, "merge_distance": 0, "min_cells": 1}
     ).json()
     cut, flagged = threshold_for_share(heat, 0.02)
     zones, _ = find_zones(heat, cut, 8, 96, 160)
-    assert result["zones"] == zones and result["flagged_cells"] == flagged == 3
+    assert [{k: v for k, v in z.items() if k != "view"} for z in result["zones"]] == zones
+    assert result["flagged_cells"] == flagged == 3
+    assert [z["view"] for z in result["zones"]] == [[40, 40, 48, 48], [104, 8, 112, 24]]
     assert result["threshold"] == round(cut, 6)
     assert [(z["rank"], z["x0"], z["y0"]) for z in result["zones"]] == [(1, 48, 40), (2, 72, 104)]
 

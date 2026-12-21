@@ -16,7 +16,7 @@ from . import io
 from .detect import MERGE_DISTANCE, MIN_CELLS, READING, find_zones, load_model, response_map
 from .matching import thumbnail
 from .pixels import ImageError, open_pixels
-from .pyramid import Pyramid
+from .pyramid import Pyramid, view_array, view_block, view_box
 
 
 class NotFound(Exception):
@@ -183,6 +183,7 @@ class AppState:
                 job.publish({"type": "prepare"})
                 self._describe = self._describer_factory(info)
             pixels = open_pixels(self.raw_dir / a["reference"])
+            rotated = a["height"] > a["width"]
             started = False
 
             def on_batch(batch: dict) -> None:
@@ -192,21 +193,35 @@ class AppState:
                     job.publish(
                         {
                             "type": "start",
-                            "rows": batch["rows"],
-                            "cols": batch["cols"],
+                            "rows": batch["cols"] if rotated else batch["rows"],
+                            "cols": batch["rows"] if rotated else batch["cols"],
                             "cell": batch["cell"],
                             "cells": batch["cells"],
                             "total": batch["total"],
                         }
                     )
-                values = np.stack([v for _, _, v in batch["tiles"]]).astype("<f4")
+                # Les blocs sont envoyés dans le repère d'affichage, rognés à la carte.
+                blocks = [
+                    view_block(
+                        i,
+                        j,
+                        v[: batch["rows"] - i, : batch["cols"] - j],
+                        batch["cols"],
+                        rotated,
+                    )
+                    for i, j, v in batch["tiles"]
+                ]
                 job.publish(
                     {
                         "type": "batch",
                         "done": batch["done"],
                         "total": batch["total"],
-                        "tiles": [[int(i), int(j)] for i, j, _ in batch["tiles"]],
-                        "data": base64.b64encode(values.tobytes()).decode("ascii"),
+                        "tiles": [[int(i), int(j), v.shape[0], v.shape[1]] for i, j, v in blocks],
+                        "data": base64.b64encode(
+                            b"".join(
+                                np.ascontiguousarray(v, dtype="<f4").tobytes() for _, _, v in blocks
+                            )
+                        ).decode("ascii"),
                     }
                 )
 
@@ -268,6 +283,12 @@ class AppState:
                 self._heat[scan_id] = (heat, io.read_json(target / "meta.json"), ordered)
             return self._heat[scan_id]
 
+    def view_heat(self, scan_id: str) -> tuple[np.ndarray, dict]:
+        """Carte de réponse dans le repère d'affichage."""
+        heat, meta, _ = self.heat(scan_id)
+        a = self._scan(scan_id)
+        return view_array(heat, a["height"] > a["width"]), meta
+
     def result(
         self,
         scan_id: str,
@@ -292,6 +313,9 @@ class AppState:
         zones, dropped = find_zones(
             heat, cut, meta["cell_px"], a["width"], a["height"], merge_distance, min_cells
         )
+        rotated = a["height"] > a["width"]
+        for z in zones:  # même zone, dans le repère d'affichage (pièce couchée)
+            z["view"] = view_box([z["x0"], z["y0"], z["x1"], z["y1"]], a["width"], rotated)
         return {
             "share_requested": share,
             "share_flagged": round(flagged / len(ordered), 6) if len(ordered) else 0.0,
