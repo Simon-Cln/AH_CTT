@@ -21,7 +21,7 @@ import torch
 from PIL import Image, ImageDraw
 
 from defect_detection import io
-from defect_detection.baselines import make_declaration
+from defect_detection.baselines import code_version, make_declaration
 from defect_detection.evaluation import group_of
 from defect_detection.splits import current_split
 
@@ -94,6 +94,62 @@ def fit_logistic(
     return w.detach(), b.detach()
 
 
+def write_final_model(a, out, index, split, tiles, links, fold, healthy, x_all, y_all, w_all):
+    """Apprend sur tous les lots et écrit `model.npz` et `model.json` pour `defects-detect`."""
+    mean, std = x_all.mean(0), x_all.std(0).clamp(min=1e-6)
+    w, b = fit_logistic((x_all - mean) / std, y_all, a.weight_decay, a.steps, w_all)
+    w_raw, b_raw = w / std, b - (mean / std) @ w  # s'applique aux descripteurs bruts
+    target = out / "models" / a.final
+    target.mkdir(parents=True, exist_ok=True)
+    np.savez(target / "model.npz", w=w_raw.numpy(), b=b_raw.numpy())
+
+    ids = index["tile_ids"]
+    used = [t for n, t in enumerate(ids) if healthy[n] or t in links]
+    cross_validation = None
+    measured = out / "evaluations" / f"probe-dinov2-s14-tous-{split['split_id']}" / "results.json"
+    if a.target == "all" and a.weighting == "defects" and not a.clean_rounds and measured.exists():
+        result = io.read_json(measured)
+        per_tile = next(m for m in result["main"] if m["fa_rate"] == 0.05)
+        local = next(m for m in result["localized"]["main"] if m["fa_rate"] == 0.05)
+        cross_validation = {
+            "method": result["declaration"]["method"],
+            "per_tile": f"{per_tile['found']} / {per_tile['n_defects']}",
+            "localized": f"{local['found']} / {local['n_defects']}",
+        }
+    tile_meta = io.read_json(out / "tiles.meta.json")
+    io.write_json(
+        target / "model.json",
+        {
+            "name": a.final,
+            "descriptor": {
+                "model": index["model"],
+                "input_size": index["input_size"],
+                "crops": index.get("crops", 1),
+            },
+            "tile_size": tile_meta["tile_size"],
+            "overlap": tile_meta["overlap"],
+            "training": {
+                "target": a.target,
+                "positives": a.positives,
+                "weighting": a.weighting,
+                "neg_per_tile": a.neg_per_tile,
+                "weight_decay": a.weight_decay,
+                "steps": a.steps,
+                "seed": a.seed,
+                "n_defects": len({link["defect_id"] for ls in links.values() for link in ls}),
+                "n_positive_cells": int(y_all.sum()),
+                "n_negative_cells": int((y_all == 0).sum()),
+                "panels": sorted({tiles[t]["panel_id"] for t in used}),
+                "n_panels": len({tiles[t]["panel_id"] for t in used}),
+                "split_id": split["split_id"],
+            },
+            "code_version": code_version(),
+            "cross_validation": cross_validation,
+        },
+    )
+    print(f"modèle final écrit : {target}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--out-dir", default="data/processed")
@@ -131,6 +187,13 @@ def main() -> None:
     p.add_argument("--points-per-tile", type=int, default=10, help="réactions exportées par tuile")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--name", default="probe-dinov2-s14")
+    p.add_argument(
+        "--final",
+        default=None,
+        metavar="NOM",
+        help="apprend sur TOUS les lots et écrit le modèle final de l'outil defects-detect "
+        "(aucune évaluation : le modèle a vu tous les panneaux)",
+    )
     a = p.parse_args()
 
     out = Path(a.out_dir)
@@ -208,6 +271,10 @@ def main() -> None:
         "annotation",
         flush=True,
     )
+
+    if a.final:
+        write_final_model(a, out, index, split, tiles, links, fold, healthy, x_all, y_all, w_all)
+        return
 
     scores = {}
     weights = {}  # classifieur de chaque lot, pour les cartes de réponse
