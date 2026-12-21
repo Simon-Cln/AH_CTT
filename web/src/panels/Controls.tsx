@@ -7,14 +7,10 @@ import type { State } from "../state";
 type Props = {
   state: State;
   flaggedNow: number; // cases signalées au réglage courant, calculé sur place pendant le geste
-  developer: boolean;
-  lamp: boolean;
-  touring: boolean;
+  tools: ToolSpec[];
+  /** Annotations de ce scan recoupées par une zone, ou null si le scan n'en a pas. */
+  matched: { found: number; total: number } | null;
   onShare(share: number): void;
-  onMarks(): void;
-  onDeveloper(): void;
-  onLamp(): void;
-  onTour(): void;
   onStep(by: 1 | -1): void;
   onOverview(): void;
 };
@@ -26,19 +22,24 @@ const toSlider = (share: number) => Math.log(share / MIN) / Math.log(MAX / MIN);
 const fromSlider = (t: number) => MIN * Math.pow(MAX / MIN, t);
 const STOPS = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1];
 
-function Tool(props: { label: string; keyName: string; on: boolean; onToggle(): void }) {
+export type ToolSpec = { label: string; keyName: string; on: boolean; detail?: string; onToggle(): void };
+
+function Tool(props: ToolSpec) {
   return (
     <button type="button" className={`outil${props.on ? " outil--actif" : ""}`} aria-pressed={props.on} onClick={props.onToggle}>
       <span className="outil__temoin" aria-hidden="true" />
-      <span>{props.label}</span>
+      <span>
+        {props.label}
+        {props.detail && <em>{props.detail}</em>}
+      </span>
       <kbd>{props.keyName}</kbd>
     </button>
   );
 }
 
 export function Controls(props: Props) {
-  const { state, flaggedNow, developer, lamp, touring } = props;
-  const { result, share, marks, selection, scan, phase } = state;
+  const { state, flaggedNow, tools, matched } = props;
+  const { result, share, selection, scan, phase } = state;
   if (!scan || !result || (phase !== "rassemblement" && phase !== "exploration")) return null;
   const zone = result.zones.find((z) => z.rank === selection) ?? null;
   const [whole, decimals] = percent(share).replace(/\s*%/, "").split(",");
@@ -93,10 +94,26 @@ export function Controls(props: Props) {
       </section>
 
       <section className="volet__corps outils" aria-label="Outils">
-        <Tool label="Taches et cercles" keyName="H" on={marks} onToggle={props.onMarks} />
-        <Tool label="Révélateur" keyName="R" on={developer} onToggle={props.onDeveloper} />
-        <Tool label="Lampe rasante" keyName="L" on={lamp} onToggle={props.onLamp} />
-        <Tool label="Ronde d'inspection" keyName="Espace" on={touring} onToggle={props.onTour} />
+        {tools.map((tool) => (
+          <Tool key={tool.keyName} {...tool} />
+        ))}
+      </section>
+
+      <section className="volet__corps" aria-label="Comparaison avec l'annotateur">
+        <p className="etiquette">Annotateur et détecteur</p>
+        {matched ? (
+          <>
+            <p className="rapport">
+              <span>{matched.found}</span> / {matched.total}
+            </p>
+            <p className="note">
+              annotations de ce scan recoupées par une zone, à ce réglage. L'annotateur n'a marqué que les plus
+              gros défauts : une zone sans annotation n'est pas une erreur.
+            </p>
+          </>
+        ) : (
+          <p className="note">Ce scan n'a pas d'annotation : il n'y a rien à comparer.</p>
+        )}
       </section>
 
       {zone && (

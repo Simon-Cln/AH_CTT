@@ -22,12 +22,20 @@ type Props = {
   zones: Zone[];
   selection: number | null;
   onJump(x: number): void;
+  /** Relecture : position du balayage pendant qu'on tire sur la règle (0 à 1), null au relâcher. */
+  onScrub(position: number | null): void;
   onSelect(rank: number): void;
 };
 
 const MARKED = 400; // zones repérées sur la règle, les plus suspectes d'abord
 
-export const Ruler = forwardRef<RulerHandle, Props>(function Ruler({ info, zones, selection, onJump, onSelect }, ref) {
+export const Ruler = forwardRef<RulerHandle, Props>(function Ruler({ info, zones, selection, onJump, onScrub, onSelect }, ref) {
+  const pull = useRef<{ x: number; moved: boolean } | null>(null);
+  const field = useRef<HTMLDivElement>(null);
+  const at = (clientX: number) => {
+    const box = field.current!.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (clientX - box.left) / box.width));
+  };
   const view = useRef<HTMLSpanElement>(null);
   const sweep = useRef<HTMLSpanElement>(null);
   const point = useRef<HTMLSpanElement>(null);
@@ -160,16 +168,28 @@ export const Ruler = forwardRef<RulerHandle, Props>(function Ruler({ info, zones
       className="regle"
       role="group"
       aria-label="Position le long de la pièce"
-      onClick={(event) => {
-        const box = event.currentTarget.querySelector(".regle__champ")!.getBoundingClientRect();
-        onJump(Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)) * info.width);
+      onPointerDown={(event) => {
+        if ((event.target as HTMLElement).closest(".repere")) return;
+        pull.current = { x: event.clientX, moved: false };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (!pull.current) return;
+        if (Math.abs(event.clientX - pull.current.x) > 4) pull.current.moved = true;
+        if (pull.current.moved) onScrub(at(event.clientX)); // tirer : on relit le balayage
+      }}
+      onPointerUp={(event) => {
+        if (!pull.current) return;
+        if (pull.current.moved) onScrub(null);
+        else onJump(at(event.clientX) * info.width); // simple clic : la vue s'y rend
+        pull.current = null;
       }}
     >
       <p className="regle__legende" aria-hidden="true">
-        <span>Tracé de la réponse le long de la pièce</span>
+        <span>Tracé de la réponse le long de la pièce · cliquer pour s'y rendre, tirer pour relire le balayage</span>
         <span ref={point} className="regle__point" />
       </p>
-      <div className="regle__champ">
+      <div className="regle__champ" ref={field}>
         <canvas ref={canvas} className="regle__trace" aria-hidden="true" />
         <div className="regle__zones">
           {zones.slice(0, MARKED).map((zone) => (

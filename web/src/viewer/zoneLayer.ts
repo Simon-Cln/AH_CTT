@@ -2,8 +2,8 @@
 // Leur tracé, leur croissance et leur fusion sont animés : on voit d'où vient chaque zone.
 
 import gsap from "gsap";
-import type { Box, Zone } from "../api";
-import { matchZones } from "../geometry";
+import type { Box, Shape, Zone } from "../api";
+import { matchZones, thousands } from "../geometry";
 import { ARRIVE, QUICK, STATE, seconds } from "../motion";
 
 type Item = {
@@ -15,6 +15,9 @@ type Item = {
 };
 
 export type Project = (x: number, y: number) => [number, number];
+/** Comparaison avec l'annotateur : rien, superposée, ou rideau (annotateur à gauche, détecteur à droite). */
+export type Compare = "off" | "overlay" | "curtain";
+type Point = [number, number];
 
 const LABELLED = 40; // au-delà, les numéros ne s'affichent que de près
 
@@ -24,6 +27,11 @@ export class ZoneLayer {
   private leaving: Item[] = [];
   private selected: number | null = null;
   private accent = "#d4002a";
+  private shapes: Shape[] = [];
+  private compare: Compare = "off";
+  private split = 0;
+  private gauge: { a: Point; b: Point } | null = null;
+  private path: Point[] | null = null;
   private ink = "#ffffff";
 
   constructor(
@@ -98,6 +106,30 @@ export class ZoneLayer {
     this.invalidate();
   }
 
+  /** Formes tracées par l'annotateur. */
+  setShapes(shapes: Shape[]): void {
+    this.shapes = shapes;
+    this.invalidate();
+  }
+
+  setCompare(mode: Compare, split: number): void {
+    this.compare = mode;
+    this.split = split;
+    this.invalidate();
+  }
+
+  /** Pied à coulisse : deux points de la pièce, ou rien. */
+  setGauge(gauge: { a: Point; b: Point } | null): void {
+    this.gauge = gauge;
+    this.invalidate();
+  }
+
+  /** Chemin de la ronde d'inspection, de centre de zone en centre de zone. */
+  setPath(path: Point[] | null): void {
+    this.path = path;
+    this.invalidate();
+  }
+
   select(rank: number | null): void {
     this.selected = rank;
     this.invalidate();
@@ -142,7 +174,133 @@ export class ZoneLayer {
   draw(project: Project, width: number, height: number, marks: number): void {
     const c = this.context;
     c.clearRect(0, 0, width, height);
-    if (marks <= 0.01) return;
+    const curtain = this.compare === "curtain";
+    if (this.path && this.path.length > 1 && marks > 0.01) {
+      c.save();
+      c.globalAlpha = 0.75 * marks;
+      c.strokeStyle = "#f4f3ef";
+      c.lineWidth = 1;
+      c.setLineDash([3, 6]);
+      c.beginPath();
+      this.path.forEach(([x, y], k) => {
+        const [px, py] = project(x, y);
+        if (k === 0) c.moveTo(px, py);
+        else c.lineTo(px, py);
+      });
+      c.stroke();
+      c.restore();
+    }
+    if (marks > 0.01) {
+      c.save();
+      if (curtain) {
+        c.beginPath();
+        c.rect(this.split, 0, width - this.split, height);
+        c.clip();
+      }
+      this.rings(project, width, height, marks);
+      c.restore();
+    }
+    if (this.compare !== "off") {
+      c.save();
+      if (curtain) {
+        c.beginPath();
+        c.rect(0, 0, this.split, height);
+        c.clip();
+      }
+      this.chalk(project, width, height);
+      c.restore();
+    }
+    if (this.gauge) this.caliper(project);
+  }
+
+  /** Les marques de l'annotateur, à la craie : un trait clair sur une ombre d'encre. */
+  private chalk(project: Project, width: number, height: number): void {
+    const c = this.context;
+    c.lineJoin = "round";
+    c.lineCap = "round";
+    c.setLineDash([]);
+    for (const shape of this.shapes) {
+      const points = shape.points.map(([x, y]) => project(x, y));
+      const xs = points.map((p) => p[0]);
+      const ys = points.map((p) => p[1]);
+      const x0 = Math.min(...xs);
+      const x1 = Math.max(...xs);
+      const y0 = Math.min(...ys);
+      const y1 = Math.max(...ys);
+      if (x0 > width || y0 > height || x1 < 0 || y1 < 0) continue;
+      c.beginPath();
+      if (x1 - x0 < 7 && y1 - y0 < 7) {
+        // vue de loin : un petit carré de craie, de taille constante
+        c.rect((x0 + x1) / 2 - 3.5, (y0 + y1) / 2 - 3.5, 7, 7);
+      } else {
+        points.forEach(([x, y], k) => (k === 0 ? c.moveTo(x, y) : c.lineTo(x, y)));
+        if (shape.kind !== "linestrip") c.closePath();
+      }
+      c.globalAlpha = 0.55;
+      c.strokeStyle = "#121211";
+      c.lineWidth = 4.5;
+      c.stroke();
+      c.globalAlpha = 1;
+      c.strokeStyle = "#f4f3ef";
+      c.lineWidth = 1.8;
+      c.stroke();
+    }
+  }
+
+  /** Pied à coulisse : une cote entre deux mâchoires, comme sur un plan. */
+  private caliper(project: Project): void {
+    const c = this.context;
+    const { a, b } = this.gauge!;
+    const [ax, ay] = project(a[0], a[1]);
+    const [bx, by] = project(b[0], b[1]);
+    const length = Math.hypot(bx - ax, by - ay);
+    if (length < 2) return;
+    const nx = -(by - ay) / length;
+    const ny = (bx - ax) / length;
+    const jaw = 13;
+    const trace = () => {
+      c.beginPath();
+      c.moveTo(ax, ay);
+      c.lineTo(bx, by);
+      for (const [x, y] of [
+        [ax, ay],
+        [bx, by],
+      ]) {
+        c.moveTo(x - nx * jaw, y - ny * jaw);
+        c.lineTo(x + nx * jaw, y + ny * jaw);
+      }
+    };
+    c.save();
+    c.setLineDash([]);
+    c.lineCap = "butt";
+    c.globalAlpha = 0.6;
+    c.strokeStyle = "#121211";
+    c.lineWidth = 4;
+    trace();
+    c.stroke();
+    c.globalAlpha = 1;
+    c.strokeStyle = "#f4f3ef";
+    c.lineWidth = 1.4;
+    trace();
+    c.stroke();
+    const text = `${thousands(Math.round(Math.hypot(b[0] - a[0], b[1] - a[1])))} px`;
+    c.font = '400 11px "B612 Mono", monospace';
+    c.textBaseline = "middle";
+    const tw = c.measureText(text).width + 12;
+    const mx = (ax + bx) / 2 + nx * 20 - tw / 2;
+    const my = (ay + by) / 2 + ny * 20 - 9;
+    c.fillStyle = "#f6f5f1";
+    c.fillRect(mx, my, tw, 18);
+    c.strokeStyle = "#121211";
+    c.lineWidth = 1;
+    c.strokeRect(mx + 0.5, my + 0.5, tw - 1, 17);
+    c.fillStyle = "#121211";
+    c.fillText(text, mx + 6, my + 9.5);
+    c.restore();
+  }
+
+  private rings(project: Project, width: number, height: number, marks: number): void {
+    const c = this.context;
     c.font = '700 14px "Big Shoulders Stencil Variable", sans-serif';
     c.textBaseline = "middle";
     c.lineCap = "round";

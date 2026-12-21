@@ -27,6 +27,7 @@ uniform float uReveal;   // part de la pièce déjà dévoilée, le long de son 
 uniform float uSweep;    // position du trait d'analyse (négatif = pas de trait)
 uniform float uSpan;     // largeur de la pièce à l'écran, en pixels
 uniform vec2 uSize;      // colonnes, lignes
+uniform float uSplit;    // rideau : à gauche de cette abscisse d'écran, pas de tache (négatif = aucun)
 uniform vec3 uAccent;
 uniform vec3 uDeep;
 uniform vec3 uChalk;
@@ -85,6 +86,7 @@ void main() {
   float dev = uVeil * settled * solid * (0.9 + 0.2 * fine);
   vec4 c = vec4(uChalk * dev, dev);
   float a = uMarks * bled * solid * (stain * mix(0.5, 0.82, core) + halo * 0.2);
+  if (uSplit >= 0.0 && gl_FragCoord.x < uSplit) a = 0.0;
   c = c * (1.0 - a) + vec4(mix(uAccent, uDeep, core) * a, a);
   if (uSweep >= 0.0) {
     float line = 1.0 - smoothstep(0.0, 1.2, abs(past));
@@ -101,6 +103,7 @@ export type HeatUniforms = {
   veil: number;
   reveal: number;
   sweep: number;
+  split: number; // rideau de comparaison, en pixels CSS ; négatif = aucun
 };
 
 export type Corners = [number, number][]; // haut gauche, haut droit, bas gauche, bas droit (px CSS)
@@ -136,6 +139,7 @@ export class HeatLayer {
       "uSweep",
       "uSpan",
       "uSize",
+      "uSplit",
       "uAccent",
       "uDeep",
       "uChalk",
@@ -249,6 +253,7 @@ export class HeatLayer {
     gl.uniform1f(this.uniforms.uTop, u.top);
     gl.uniform1f(this.uniforms.uFloor, u.floor);
     gl.uniform2fv(this.uniforms.uSize, this.size);
+    gl.uniform1f(this.uniforms.uSplit, u.split < 0 ? -1 : (u.split * this.canvas.width) / width);
     gl.uniform1f(this.uniforms.uMarks, u.marks);
     gl.uniform1f(this.uniforms.uVeil, u.veil);
     gl.uniform1f(this.uniforms.uReveal, u.reveal);

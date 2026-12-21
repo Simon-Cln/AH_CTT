@@ -10,6 +10,7 @@ const scan: Scan = {
   height: 45000,
   status: "nouveau",
   seen_in_training: false,
+  annotated: 0,
 };
 const info = { width: 45000, height: 16384 } as ImageInfo;
 const zone = (rank: number) => ({ rank, view: [0, 0, 1, 1] }) as Zone;

@@ -7,7 +7,9 @@ import {
   type AnalysisEvent,
   ApiError,
   type Scan,
+  type Shape,
   decodeValues,
+  fetchAnnotations,
   fetchHeat,
   fetchZones,
   imageInfo,
@@ -24,18 +26,22 @@ import {
   cutFor,
   emptyHeat,
   frameFor,
+  matchedShapes,
   normalize,
   sortedPart,
   thousands,
+  tourOrder,
   writeBlock,
 } from "./geometry";
 import { ARRIVE, QUICK, STATE, TRAVEL, seconds } from "./motion";
-import { Controls } from "./panels/Controls";
+import { Controls, type ToolSpec } from "./panels/Controls";
 import { Ruler, type RulerHandle } from "./panels/Ruler";
 import { ScanSheet } from "./panels/ScanSheet";
 import { Side } from "./panels/Side";
 import { initial, reducer } from "./state";
+import { Crackle } from "./sound";
 import { type Margins, Viewer, type ViewerHandle } from "./viewer/Viewer";
+import type { Compare } from "./viewer/zoneLayer";
 
 const MARGINS: Margins = { left: 372, right: 332, top: 32, bottom: 148 };
 const VEIL = 0.3; // le révélateur : un voile blanc léger, la surface reste lisible dessous
@@ -55,6 +61,12 @@ export function App() {
   const [developer, setDeveloper] = useState(true);
   const [lamp, setLamp] = useState(false);
   const [touring, setTouring] = useState(false);
+  const [shapes, setShapes] = useState<Shape[]>([]);
+  const [compare, setCompare] = useState<Compare>("off");
+  const [split, setSplit] = useState(() => Math.round(window.innerWidth / 2));
+  const [gauging, setGauging] = useState(false);
+  const [sound, setSound] = useState(false);
+  const crackle = useRef(new Crackle());
   const veil = useRef(VEIL);
   veil.current = developer ? VEIL : 0;
 
@@ -94,6 +106,9 @@ export function App() {
     setLift(null);
     setLamp(false);
     setTouring(false);
+    setGauging(false);
+    setCompare("off");
+    setShapes([]);
     dispatch({ type: "close" });
     listScans()
       .then(({ scans, model }) => dispatch({ type: "scans", scans, modelReady: model !== null }))
@@ -172,6 +187,8 @@ export function App() {
         dispatch({ type: "progress", done: 0, total: event.total });
       } else if (event.type === "batch" && heat.current) {
         const values = decodeValues(event.data);
+        const cut = v.uniforms.cut;
+        if (cut !== null) crackle.current.tick(values.reduce((n, x) => n + (x > cut ? 1 : 0), 0));
         let offset = 0;
         for (const [row, col, h, w] of event.tiles) {
           const merged = writeBlock(heat.current, row, col, h, w, values.subarray(offset, offset + h * w));
@@ -266,6 +283,13 @@ export function App() {
         },
       });
     }
+    fetchAnnotations(scan.id)
+      .then((list) => {
+        if (current.current.scan?.id !== scan.id) return;
+        setShapes(list);
+        viewer.current?.shapes(list);
+      })
+      .catch(() => undefined); // sans annotations, la comparaison reste simplement vide
     if (scan.status === "analyse") {
       reopen(scan.id).catch((failure) => dispatch({ type: "error", message: message(failure) }));
     } else if (scan.status === "en_cours") {
@@ -339,17 +363,71 @@ export function App() {
     viewer.current?.lamp(lamp);
   }, [lamp]);
 
-  // La ronde passe d'une zone à la suivante, de la plus suspecte à la moins suspecte.
+  // La ronde part de la zone la plus suspecte et va toujours à la plus proche : son chemin
+  // est tracé sur la pièce.
   useEffect(() => {
-    if (!touring) return;
-    if (current.current.selection === null) dispatch({ type: "step", by: 1 });
+    const zones = current.current.result?.zones ?? [];
+    if (!touring || zones.length === 0) {
+      viewer.current?.path(null);
+      return;
+    }
+    const order = tourOrder(zones);
+    const byRank = new Map(zones.map((z) => [z.rank, z]));
+    viewer.current?.path(
+      order.map((rank) => {
+        const z = byRank.get(rank)!;
+        return [(z.view[0] + z.view[2]) / 2, (z.view[1] + z.view[3]) / 2];
+      }),
+    );
+    let step = 0;
+    dispatch({ type: "select", rank: order[0] });
     const timer = window.setInterval(() => {
-      const { selection, result } = current.current;
-      if (!result || selection === null || selection >= result.zones.length) setTouring(false);
-      else dispatch({ type: "step", by: 1 });
+      step += 1;
+      if (step >= order.length) setTouring(false);
+      else dispatch({ type: "select", rank: order[step] });
     }, PAUSE);
     return () => window.clearInterval(timer);
   }, [touring]);
+
+  // Comparaison avec l'annotateur, pied à coulisse, son.
+  useEffect(() => {
+    viewer.current?.compare(compare, split);
+  }, [compare, split]);
+
+  useEffect(() => {
+    viewer.current?.gauge(gauging);
+  }, [gauging]);
+
+  useEffect(() => {
+    if (sound) crackle.current.start();
+    else crackle.current.stop();
+  }, [sound]);
+
+  /** Relecture : tirer sur la règle ramène le trait ; au relâcher, le balayage repart de là. */
+  const scrub = useCallback((position: number | null) => {
+    const v = viewer.current;
+    if (!v || !v.heat.ready || current.current.phase !== "exploration") return;
+    gsap.killTweensOf(v.uniforms, "sweep");
+    if (position !== null) {
+      v.uniforms.sweep = position;
+      ruler.current?.setSweep(position);
+      v.invalidate();
+      return;
+    }
+    gsap.to(v.uniforms, {
+      sweep: 1.25,
+      duration: seconds(1.4),
+      ease: TRAVEL,
+      onUpdate: () => {
+        ruler.current?.setSweep(v.uniforms.sweep > 1 ? -1 : v.uniforms.sweep);
+        v.invalidate();
+      },
+      onComplete: () => {
+        v.uniforms.sweep = -1;
+        v.invalidate();
+      },
+    });
+  }, []);
 
   const point = useCallback((p: { x: number; y: number } | null) => {
     const info = current.current.info;
@@ -362,6 +440,11 @@ export function App() {
     const y = info.rotated ? p.x : p.y;
     ruler.current?.setPoint(`x ${thousands(Math.round(x))} · y ${thousands(Math.round(y))}`);
   }, []);
+
+  const nextCompare = useCallback(
+    () => setCompare((mode) => (mode === "off" ? "overlay" : mode === "overlay" ? "curtain" : "off")),
+    [],
+  );
 
   // --- Clavier ----------------------------------------------------------------------
 
@@ -378,13 +461,34 @@ export function App() {
       else if (event.key === "h" || event.key === "H") dispatch({ type: "marks" });
       else if (event.key === "r" || event.key === "R") setDeveloper((on) => !on);
       else if (event.key === "l" || event.key === "L") setLamp((on) => !on);
+      else if (event.key === "a" || event.key === "A") nextCompare();
+      else if (event.key === "m" || event.key === "M") setGauging((on) => !on);
+      else if (event.key === "s" || event.key === "S") setSound((on) => !on);
       else if (event.key === " " && (event.target as HTMLElement).tagName !== "BUTTON") setTouring((on) => !on);
       else return;
       event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [overview]);
+  }, [overview, nextCompare]);
+
+  const tools: ToolSpec[] = [
+    { label: "Taches et cercles", keyName: "H", on: state.marks, onToggle: () => dispatch({ type: "marks" }) },
+    { label: "Révélateur", keyName: "R", on: developer, onToggle: () => setDeveloper((on) => !on) },
+    {
+      label: "Annotations",
+      keyName: "A",
+      on: compare !== "off",
+      detail: compare === "overlay" ? "superposées" : compare === "curtain" ? "en rideau" : undefined,
+      onToggle: nextCompare,
+    },
+    { label: "Lampe rasante", keyName: "L", on: lamp, onToggle: () => setLamp((on) => !on) },
+    { label: "Pied à coulisse", keyName: "M", on: gauging, onToggle: () => setGauging((on) => !on) },
+    { label: "Ronde d'inspection", keyName: "Espace", on: touring, onToggle: () => setTouring((on) => !on) },
+    { label: "Crépitement", keyName: "S", on: sound, onToggle: () => setSound((on) => !on) },
+  ];
+  const matched =
+    shapes.length && state.result ? { found: matchedShapes(shapes, state.result.zones), total: shapes.length } : null;
 
   // --- Rendu ------------------------------------------------------------------------
 
@@ -424,23 +528,36 @@ export function App() {
           <Controls
             state={state}
             flaggedNow={flaggedNow}
-            developer={developer}
-            lamp={lamp}
-            touring={touring}
+            tools={tools}
+            matched={matched}
             onShare={setShare}
-            onMarks={() => dispatch({ type: "marks" })}
-            onDeveloper={() => setDeveloper((on) => !on)}
-            onLamp={() => setLamp((on) => !on)}
-            onTour={() => setTouring((on) => !on)}
             onStep={(by) => dispatch({ type: "step", by })}
             onOverview={overview}
           />
+          {compare === "curtain" && (
+            <div
+              className="rideau"
+              style={{ left: split }}
+              role="separator"
+              aria-label="Rideau : annotateur à gauche, détecteur à droite"
+              onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+              onPointerMove={(event) => {
+                if (event.buttons !== 1) return;
+                setSplit(Math.max(MARGINS.left, Math.min(window.innerWidth - MARGINS.right, event.clientX)));
+              }}
+            >
+              <span className="rideau__nom rideau__nom--gauche">Annotateur</span>
+              <span className="rideau__nom">Détecteur</span>
+              <span className="rideau__prise" aria-hidden="true" />
+            </div>
+          )}
           <Ruler
             ref={ruler}
             info={info}
             zones={state.result?.zones ?? []}
             selection={state.selection}
             onSelect={(rank) => dispatch({ type: "select", rank })}
+            onScrub={scrub}
             onJump={(x) => {
               const whole = viewer.current?.whole();
               if (whole) viewer.current?.fly({ cx: x, cy: info.height / 2, w: Math.min(whole.w, info.height * 2.2) });

@@ -10,7 +10,11 @@ export type Scan = {
   height: number;
   status: ScanStatus;
   seen_in_training: boolean;
+  annotated: number; // formes tracées par l'annotateur sur ce scan
 };
+
+/** Une forme tracée par l'annotateur, dans le repère d'affichage. Le type de défaut n'est pas transmis. */
+export type Shape = { id: string; kind: "rectangle" | "polygon" | "linestrip"; points: [number, number][]; view: Box };
 
 export type ImageInfo = {
   width: number; // repère d'affichage : la pièce est couchée
@@ -117,6 +121,10 @@ export function cropUrl(id: string, box: Box, info: ImageInfo, side = 240): stri
   const x1 = Math.min(info.width, Math.round(cx + half));
   const y1 = Math.min(info.height, Math.round(cy + half));
   return `/api/scans/${id}/crop.jpg?x0=${x0}&y0=${y0}&x1=${x1}&y1=${y1}&side=${side}`;
+}
+
+export async function fetchAnnotations(id: string): Promise<Shape[]> {
+  return (await (await request(`/api/scans/${id}/annotations`)).json()).shapes;
 }
 
 export async function startAnalysis(id: string): Promise<ScanStatus> {

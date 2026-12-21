@@ -147,6 +147,38 @@ export function matchZones(previous: Zone[], next: Zone[]): number[] {
 }
 
 /** Nombre avec espaces fines entre les milliers, à la française. */
+/** Ordre de visite des zones : on part de la plus suspecte, puis toujours la plus proche. */
+export function tourOrder(zones: Zone[]): number[] {
+  if (zones.length === 0) return [];
+  const centre = (z: Zone) => [(z.view[0] + z.view[2]) / 2, (z.view[1] + z.view[3]) / 2];
+  const left = new Set(zones.map((_, k) => k));
+  const order = [0];
+  left.delete(0);
+  while (left.size) {
+    const [x, y] = centre(zones[order[order.length - 1]]);
+    let best = -1;
+    let bestD = Infinity;
+    for (const k of left) {
+      const [cx, cy] = centre(zones[k]);
+      const d = (cx - x) ** 2 + (cy - y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = k;
+      }
+    }
+    order.push(best);
+    left.delete(best);
+  }
+  return order.map((k) => zones[k].rank);
+}
+
+/** Nombre de formes de l'annotateur qu'au moins une zone recoupe. */
+export function matchedShapes(shapes: { view: Box }[], zones: Zone[]): number {
+  return shapes.filter((s) =>
+    zones.some((z) => z.view[0] <= s.view[2] && z.view[2] >= s.view[0] && z.view[1] <= s.view[3] && z.view[3] >= s.view[1]),
+  ).length;
+}
+
 export function thousands(n: number): string {
   return Math.round(n)
     .toString()

@@ -10,10 +10,12 @@ import {
   flightDuration,
   frameFor,
   matchZones,
+  matchedShapes,
   normalize,
   percent,
   sortedPart,
   thousands,
+  tourOrder,
   writeBlock,
 } from "./geometry";
 
@@ -148,5 +150,19 @@ describe("tracé le long de la pièce", () => {
     expect(peaks[0]).toBe(4);
     expect(Number.isNaN(peaks[1])).toBe(true);
     expect(Number.isNaN(peaks[2])).toBe(true);
+  });
+});
+
+describe("ronde et comparaison", () => {
+  it("visite la zone la plus proche à chaque pas, en partant de la plus suspecte", () => {
+    const zones = [zone(1, [0, 0, 10, 10]), zone(2, [900, 0, 910, 10]), zone(3, [100, 0, 110, 10]), zone(4, [500, 0, 510, 10])];
+    expect(tourOrder(zones)).toEqual([1, 3, 4, 2]);
+    expect(tourOrder([])).toEqual([]);
+  });
+
+  it("compte les annotations qu'une zone recoupe", () => {
+    const zones = [zone(1, [0, 0, 100, 100])];
+    const shapes = [{ view: [90, 90, 120, 120] as [number, number, number, number] }, { view: [200, 0, 220, 10] as [number, number, number, number] }];
+    expect(matchedShapes(shapes, zones)).toBe(1);
   });
 });

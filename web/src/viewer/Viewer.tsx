@@ -4,12 +4,12 @@
 import gsap from "gsap";
 import OpenSeadragon from "openseadragon";
 import { type RefObject, useEffect, useRef } from "react";
-import { type ImageInfo, tileUrl } from "../api";
+import { type ImageInfo, type Shape, tileUrl } from "../api";
 import { type Frame, flight, flightDuration } from "../geometry";
 import { seconds } from "../motion";
 import { HeatLayer, type HeatUniforms } from "./heatLayer";
 import { LampLayer } from "./lampLayer";
-import { ZoneLayer } from "./zoneLayer";
+import { type Compare, ZoneLayer } from "./zoneLayer";
 
 export type Margins = { left: number; right: number; top: number; bottom: number };
 
@@ -29,6 +29,13 @@ export type ViewerHandle = {
   restingRect(): DOMRect;
   /** Allume ou éteint la lampe rasante. */
   lamp(on: boolean): void;
+  /** Marques de l'annotateur et façon de les comparer aux taches. */
+  shapes(shapes: Shape[]): void;
+  compare(mode: Compare, split: number): void;
+  /** Pied à coulisse : tirer sur la pièce mesure au lieu de la déplacer. */
+  gauge(on: boolean): void;
+  /** Chemin de la ronde d'inspection (points de la pièce), ou rien. */
+  path(points: [number, number][] | null): void;
 };
 
 type Props = {
@@ -106,7 +113,7 @@ export function Viewer({ handle, scanId, info, margins, onView, onPoint, onReady
       getComputedStyle(document.documentElement).getPropertyValue("--penetrant").trim(),
       "#ffffff",
     );
-    const uniforms: HeatUniforms = { cut: null, top: 1, floor: 0, marks: 1, veil: 0, reveal: 1, sweep: -1 };
+    const uniforms: HeatUniforms = { cut: null, top: 1, floor: 0, marks: 1, veil: 0, reveal: 1, sweep: -1, split: -1 };
     document.fonts.ready.then(invalidate); // les numéros de zone attendent leur police
 
     // Lampe rasante et point sous le curseur.
@@ -121,6 +128,33 @@ export function Viewer({ handle, scanId, info, margins, onView, onPoint, onReady
       if (beam.power > 0) invalidate();
     };
     const onLeave = () => callbacks.current.onPoint(null);
+
+    // Pied à coulisse : on tire d'un point à l'autre de la pièce.
+    const rule = { on: false, pulling: false, a: [0, 0] as [number, number], b: [0, 0] as [number, number] };
+    const imagePoint = (event: PointerEvent): [number, number] => {
+      const box = element.getBoundingClientRect();
+      const p = viewer.viewport.viewerElementToImageCoordinates(
+        new OpenSeadragon.Point(event.clientX - box.left, event.clientY - box.top),
+      );
+      return [p.x, p.y];
+    };
+    const onDown = (event: PointerEvent) => {
+      if (!rule.on || event.button !== 0) return;
+      rule.pulling = true;
+      rule.a = rule.b = imagePoint(event);
+      zones.setGauge({ a: rule.a, b: rule.b });
+    };
+    const onPull = (event: PointerEvent) => {
+      if (!rule.pulling) return;
+      rule.b = imagePoint(event);
+      zones.setGauge({ a: rule.a, b: rule.b });
+    };
+    const onUp = () => {
+      rule.pulling = false;
+    };
+    element.addEventListener("pointerdown", onDown, true);
+    element.addEventListener("pointermove", onPull);
+    window.addEventListener("pointerup", onUp);
     element.addEventListener("pointermove", onMove);
     element.addEventListener("pointerleave", onLeave);
 
@@ -190,6 +224,19 @@ export function Viewer({ handle, scanId, info, margins, onView, onPoint, onReady
         const b = viewer.viewport.viewportToViewerElementCoordinates(home.getBottomRight());
         return new DOMRect(box.left + a.x, box.top + a.y, b.x - a.x, b.y - a.y);
       },
+      shapes: (shapes) => zones.setShapes(shapes),
+      compare: (mode, split) => {
+        zones.setCompare(mode, split);
+        uniforms.split = mode === "curtain" ? split : -1;
+        invalidate();
+      },
+      path: (points) => zones.setPath(points),
+      gauge: (on) => {
+        rule.on = on;
+        rule.pulling = false;
+        viewer.setMouseNavEnabled(!on);
+        if (!on) zones.setGauge(null);
+      },
       lamp: (on) => {
         element.classList.toggle("visionneuse__piece--lampe", on);
         gsap.to(beam, { power: on ? 1 : 0, duration: seconds(0.6), ease: "expo.out", onUpdate: invalidate });
@@ -238,6 +285,9 @@ export function Viewer({ handle, scanId, info, margins, onView, onPoint, onReady
       gsap.killTweensOf(journey);
       gsap.killTweensOf(beam);
       element.removeEventListener("pointermove", onMove);
+      element.removeEventListener("pointerdown", onDown, true);
+      element.removeEventListener("pointermove", onPull);
+      window.removeEventListener("pointerup", onUp);
       element.removeEventListener("pointerleave", onLeave);
       heat.clear();
       viewer.destroy();
