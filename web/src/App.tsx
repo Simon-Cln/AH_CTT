@@ -1,0 +1,395 @@
+// Orchestration : ouvrir un scan, suivre son analyse en direct, rassembler les réactions en
+// zones, puis explorer. Aucun écran ne remplace le précédent : chaque état se transforme.
+
+import gsap from "gsap";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import {
+  type AnalysisEvent,
+  ApiError,
+  type Scan,
+  decodeValues,
+  fetchHeat,
+  fetchZones,
+  imageInfo,
+  listScans,
+  openEvents,
+  overviewUrl,
+  startAnalysis,
+} from "./api";
+import { type Heat, OFF, TODO, cutFor, emptyHeat, frameFor, normalize, sortedPart, writeBlock } from "./geometry";
+import { ARRIVE, QUICK, STATE, TRAVEL, seconds } from "./motion";
+import { Controls } from "./panels/Controls";
+import { Ruler, type RulerHandle } from "./panels/Ruler";
+import { ScanSheet } from "./panels/ScanSheet";
+import { Side } from "./panels/Side";
+import { initial, reducer } from "./state";
+import { type Margins, Viewer, type ViewerHandle } from "./viewer/Viewer";
+
+const MARGINS: Margins = { left: 344, right: 320, top: 32, bottom: 96 };
+const VEIL = 0.62; // ce qui n'est pas encore analysé reste estompé
+
+type Lift = { src: string; from: DOMRect }; // la vignette cliquée, en route vers la pièce
+
+function message(failure: unknown): string {
+  return failure instanceof ApiError ? failure.message : "Une erreur inattendue s'est produite.";
+}
+
+export function App() {
+  const [state, dispatch] = useReducer(reducer, initial);
+  const [lift, setLift] = useState<Lift | null>(null);
+  const [provisional, setProvisional] = useState(0);
+  const [flaggedNow, setFlaggedNow] = useState(0);
+
+  const viewer = useRef<ViewerHandle | null>(null);
+  const ruler = useRef<RulerHandle>(null);
+  const lifted = useRef<HTMLImageElement>(null);
+  const heat = useRef<Heat | null>(null);
+  const ordered = useRef<Float32Array>(new Float32Array());
+  const closeEvents = useRef<(() => void) | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  const current = useRef(state);
+  current.current = state;
+
+  // --- Scans disponibles ------------------------------------------------------------
+
+  useEffect(() => {
+    listScans()
+      .then(({ scans, model }) => dispatch({ type: "scans", scans, modelReady: model !== null }))
+      .catch((failure) => dispatch({ type: "error", message: message(failure) }));
+  }, []);
+
+  const open = useCallback(async (scan: Scan, image: HTMLImageElement) => {
+    try {
+      const info = await imageInfo(scan.id);
+      setLift({ src: overviewUrl(scan.id), from: image.getBoundingClientRect() });
+      dispatch({ type: "open", scan, info });
+    } catch (failure) {
+      dispatch({ type: "error", message: message(failure) });
+    }
+  }, []);
+
+  const close = useCallback(() => {
+    closeEvents.current?.();
+    pending.current?.abort();
+    heat.current = null;
+    ordered.current = new Float32Array();
+    setLift(null);
+    dispatch({ type: "close" });
+    listScans()
+      .then(({ scans, model }) => dispatch({ type: "scans", scans, modelReady: model !== null }))
+      .catch(() => undefined);
+  }, []);
+
+  // --- Couche des réactions ---------------------------------------------------------
+
+  const applyCut = useCallback((share: number) => {
+    const v = viewer.current;
+    if (!v) return 0;
+    const { cut, flagged } = cutFor(ordered.current, share);
+    v.uniforms.cut = cut;
+    v.uniforms.top = ordered.current.length ? ordered.current[0] : 1;
+    v.invalidate();
+    return flagged;
+  }, []);
+
+  /** Les réactions se rassemblent en zones : les cadres se tracent dans l'ordre des rangs. */
+  const gather = useCallback(async (scanId: string) => {
+    const result = await fetchZones(scanId, current.current.share);
+    const v = viewer.current;
+    if (!v || current.current.scan?.id !== scanId) return;
+    setFlaggedNow(applyCut(current.current.share));
+    v.zones.setZones(result.zones, "gather");
+    dispatch({ type: "gathering", result });
+    const settle = seconds(Math.min(result.zones.length * 0.022, 1.3) + 0.55);
+    gsap.delayedCall(settle, () => dispatch({ type: "exploring" }));
+  }, [applyCut]);
+
+  /** Un scan déjà analysé : sa carte revient d'un trait, sans calcul. */
+  const reopen = useCallback(async (scanId: string) => {
+    const loaded = await fetchHeat(scanId);
+    const v = viewer.current;
+    if (!v || current.current.scan?.id !== scanId) return;
+    heat.current = { ...loaded, values: normalize(loaded.values) };
+    ordered.current = sortedPart(heat.current.values);
+    v.heat.setHeat(heat.current);
+    Object.assign(v.uniforms, { veil: VEIL, reveal: 0, sweep: 0, marks: 1 });
+    applyCut(current.current.share);
+    const pass = { at: 0 };
+    gsap.to(pass, {
+      at: 1,
+      duration: seconds(0.9),
+      ease: TRAVEL,
+      onUpdate: () => {
+        v.uniforms.reveal = pass.at;
+        v.uniforms.sweep = pass.at;
+        ruler.current?.setSweep(pass.at);
+        v.invalidate();
+      },
+      onComplete: () => {
+        Object.assign(v.uniforms, { reveal: 1, sweep: -1, veil: 0 });
+        ruler.current?.setSweep(-1);
+        v.invalidate();
+      },
+    });
+    await gather(scanId);
+  }, [applyCut, gather]);
+
+  // --- Analyse en direct ------------------------------------------------------------
+
+  const follow = useCallback((scanId: string) => {
+    const sweep = { at: 0 };
+    let batches = 0;
+    const onEvent = (event: AnalysisEvent) => {
+      const v = viewer.current;
+      if (!v || current.current.scan?.id !== scanId) return;
+      if (event.type === "prepare") {
+        dispatch({ type: "analysing", preparing: true });
+      } else if (event.type === "start") {
+        heat.current = emptyHeat(event.rows, event.cols, event.cell);
+        v.heat.setHeat(heat.current);
+        Object.assign(v.uniforms, { cut: null, reveal: 1, sweep: 0, marks: 1, veil: 0 });
+        gsap.to(v.uniforms, { veil: VEIL, duration: seconds(STATE), ease: ARRIVE, onUpdate: v.invalidate });
+        dispatch({ type: "progress", done: 0, total: event.total });
+      } else if (event.type === "batch" && heat.current) {
+        const values = decodeValues(event.data);
+        let offset = 0;
+        for (const [row, col, h, w] of event.tiles) {
+          const merged = writeBlock(heat.current, row, col, h, w, values.subarray(offset, offset + h * w));
+          v.heat.writeBlock(row, col, h, w, merged);
+          offset += h * w;
+        }
+        // Les tuiles sont parcourues bande après bande le long de la pièce : l'avancement donne
+        // directement la position du trait.
+        const reached = event.total ? event.done / event.total : 0;
+        if (++batches % 4 === 0) {
+          // seuil provisoire : la part demandée, parmi ce qui est déjà analysé
+          ordered.current = sortedPart(heat.current.values);
+          setProvisional(applyCut(current.current.share));
+        }
+        gsap.to(sweep, {
+          at: Math.max(sweep.at, reached),
+          duration: seconds(0.6),
+          ease: "none",
+          overwrite: true,
+          onUpdate: () => {
+            v.uniforms.sweep = sweep.at;
+            ruler.current?.setSweep(sweep.at);
+            v.invalidate();
+          },
+        });
+        v.invalidate();
+        dispatch({ type: "progress", done: event.done, total: event.total });
+      } else if (event.type === "done" && heat.current) {
+        // Certaines cases en bord de pièce ne sont couvertes par aucune tuile : elles sont hors pièce.
+        for (let k = 0; k < heat.current.values.length; k++) {
+          if (heat.current.values[k] < (TODO + OFF) / 2) heat.current.values[k] = OFF;
+        }
+        v.heat.setHeat(heat.current);
+        ordered.current = sortedPart(heat.current.values);
+        gsap.killTweensOf(sweep);
+        gsap.to(sweep, {
+          at: 1.02,
+          duration: seconds(STATE),
+          ease: ARRIVE,
+          onUpdate: () => {
+            v.uniforms.sweep = sweep.at;
+            ruler.current?.setSweep(Math.min(1, sweep.at));
+            v.invalidate();
+          },
+          onComplete: () => {
+            Object.assign(v.uniforms, { sweep: -1, veil: 0 });
+            ruler.current?.setSweep(-1);
+            v.invalidate();
+          },
+        });
+        gather(scanId).catch((failure) => dispatch({ type: "error", message: message(failure) }));
+      } else if (event.type === "error") {
+        dispatch({ type: "error", message: `L'analyse s'est interrompue. ${event.message} Vous pouvez la relancer.` });
+      }
+    };
+    closeEvents.current?.();
+    closeEvents.current = openEvents(scanId, onEvent);
+  }, [applyCut, gather]);
+
+  const analyse = useCallback(async () => {
+    const scan = current.current.scan;
+    if (!scan) return;
+    dispatch({ type: "analysing", preparing: true });
+    setProvisional(0);
+    try {
+      const status = await startAnalysis(scan.id);
+      if (status === "analyse") await reopen(scan.id);
+      else follow(scan.id);
+    } catch (failure) {
+      dispatch({ type: "error", message: message(failure) });
+    }
+  }, [follow, reopen]);
+
+  // --- La vignette devient la pièce -------------------------------------------------
+
+  const ready = useCallback(() => {
+    const scan = current.current.scan;
+    const v = viewer.current;
+    if (!scan || !v) return;
+    const image = lifted.current;
+    if (image) {
+      const to = v.restingRect();
+      gsap.to(image, {
+        left: to.left,
+        top: to.top,
+        width: to.width,
+        height: to.height,
+        duration: seconds(0.7),
+        ease: TRAVEL,
+        onComplete: () => {
+          gsap.to(image, { opacity: 0, duration: seconds(QUICK), onComplete: () => setLift(null) });
+        },
+      });
+    }
+    if (scan.status === "analyse") {
+      reopen(scan.id).catch((failure) => dispatch({ type: "error", message: message(failure) }));
+    } else if (scan.status === "en_cours") {
+      dispatch({ type: "analysing" });
+      follow(scan.id);
+    }
+  }, [follow, reopen]);
+
+  // --- Réglage : la couche suit le geste, les zones suivent le serveur ---------------
+
+  const setShare = useCallback((share: number) => {
+    dispatch({ type: "share", share });
+    setFlaggedNow(applyCut(share));
+    const scanId = current.current.scan?.id;
+    if (!scanId) return;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    window.setTimeout(() => {
+      if (controller.signal.aborted) return;
+      fetchZones(scanId, share, controller.signal)
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          viewer.current?.zones.setZones(result.zones, "update");
+          dispatch({ type: "result", result });
+        })
+        .catch((failure) => {
+          if ((failure as Error).name !== "AbortError") dispatch({ type: "error", message: message(failure) });
+        });
+    }, 40);
+  }, [applyCut]);
+
+  // --- Zone choisie : la caméra s'y rend ---------------------------------------------
+
+  useEffect(() => {
+    const v = viewer.current;
+    const info = state.info;
+    if (!v || !info) return;
+    v.zones.select(state.selection);
+    const zone = state.result?.zones.find((z) => z.rank === state.selection);
+    if (zone) {
+      const width = window.innerWidth - MARGINS.left - MARGINS.right;
+      const height = window.innerHeight - MARGINS.top - MARGINS.bottom;
+      v.fly(frameFor(zone.view, width / height));
+    }
+    // seule la zone choisie déclenche un déplacement, pas chaque nouveau résultat
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.selection]);
+
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v) return;
+    gsap.to(v.uniforms, { marks: state.marks ? 1 : 0, duration: seconds(QUICK), onUpdate: v.invalidate });
+  }, [state.marks]);
+
+  const overview = useCallback(() => {
+    dispatch({ type: "select", rank: null });
+    viewer.current?.home();
+  }, []);
+
+  // --- Clavier ----------------------------------------------------------------------
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const exploring = current.current.phase === "exploration" || current.current.phase === "rassemblement";
+      if (!exploring) return;
+      // Sur le curseur de réglage, les flèches gardent leur rôle habituel.
+      const onSlider = (event.target as HTMLElement).tagName === "INPUT";
+      if (!onSlider && (event.key === "ArrowDown" || event.key === "j")) dispatch({ type: "step", by: 1 });
+      else if (!onSlider && (event.key === "ArrowUp" || event.key === "k")) dispatch({ type: "step", by: -1 });
+      else if (event.key === "Escape" || event.key === "0") overview();
+      else if (event.key === "h" || event.key === "H") dispatch({ type: "marks" });
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overview]);
+
+  // --- Rendu ------------------------------------------------------------------------
+
+  const { scan, info, phase } = state;
+  return (
+    <>
+      {phase === "accueil" || !scan || !info ? (
+        <>
+          <ScanSheet scans={state.scans} modelReady={state.modelReady} onOpen={open} />
+          {state.error && (
+            <p className="avis avis--flottant" role="alert">
+              {state.error}
+            </p>
+          )}
+        </>
+      ) : (
+        <div className="atelier">
+          <Viewer
+            key={scan.id}
+            handle={viewer}
+            scanId={scan.id}
+            info={info}
+            margins={MARGINS}
+            onView={(view) => ruler.current?.setView(view.x0, view.x1)}
+            onReady={ready}
+            onFailure={(text) => dispatch({ type: "error", message: text })}
+          />
+          <Side
+            state={state}
+            provisional={provisional}
+            onBack={close}
+            onAnalyse={analyse}
+            onSelect={(rank) => dispatch({ type: "select", rank })}
+            onHover={(rank) => viewer.current?.zones.pulse(rank)}
+          />
+          <Controls
+            state={state}
+            flaggedNow={flaggedNow}
+            onShare={setShare}
+            onMarks={() => dispatch({ type: "marks" })}
+            onStep={(by) => dispatch({ type: "step", by })}
+            onOverview={overview}
+          />
+          <Ruler
+            ref={ruler}
+            info={info}
+            zones={state.result?.zones ?? []}
+            selection={state.selection}
+            onSelect={(rank) => dispatch({ type: "select", rank })}
+            onJump={(x) => {
+              const whole = viewer.current?.whole();
+              if (whole) viewer.current?.fly({ cx: x, cy: info.height / 2, w: Math.min(whole.w, info.height * 2.2) });
+            }}
+          />
+        </div>
+      )}
+      {lift && (
+        <img
+          ref={lifted}
+          className="envol"
+          src={lift.src}
+          alt=""
+          style={{ left: lift.from.left, top: lift.from.top, width: lift.from.width, height: lift.from.height }}
+        />
+      )}
+    </>
+  );
+}
