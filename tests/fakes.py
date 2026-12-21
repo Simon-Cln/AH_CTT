@@ -56,6 +56,26 @@ def make_site(tmp_path, with_model=True):
             }
         )
     io.write_json(processed / "catalog.json", {"acquisitions": scans})
+    io.write_json(
+        processed / "annotations.json",
+        {
+            "acquisitions": {
+                "C_9-01": {
+                    "defects": [
+                        {
+                            "defect_id": "C_9-01-d001",
+                            "shape_type": "rectangle",
+                            "label": "corrosion",
+                            "bbox": [10, 20, 30, 50],
+                            "points": [[10, 20], [30, 20], [30, 50], [10, 50]],
+                        }
+                    ]
+                },
+                "C_1-01": {"defects": []},
+            },
+            "discarded": [],
+        },
+    )
     model_dir = processed / "models" / "defauts"
     if with_model:
         model_dir.mkdir(parents=True)

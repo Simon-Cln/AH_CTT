@@ -40,7 +40,13 @@ def test_scans_are_listed_with_their_state(site):
         "height": H,
         "status": "nouveau",
         "seen_in_training": False,
+        "annotated": 1,
     }
+    # Les annotations suivent la pièce couchée : (x, y) du scan s'affiche en (y, largeur - x).
+    shape = state.annotations("C_9-01")["shapes"][0]
+    assert shape["points"][0] == [20, W - 10] and shape["view"] == [20, W - 30, 50, W - 10]
+    assert "label" not in shape  # le site ne distingue pas les types
+    assert state.annotations("C_1-01") == {"shapes": []}
     assert scans["C_1-01"]["seen_in_training"] is True  # C_1 a servi à l'apprentissage
     with pytest.raises(NotFound):
         state.pyramid("Z_1-01")

@@ -111,6 +111,10 @@ def create_app(state: AppState, site_dir: str | Path | None = None) -> FastAPI:
             },
         )
 
+    @app.get("/api/scans/{scan_id}/annotations")
+    def annotations(scan_id: str):
+        return state.annotations(scan_id)
+
     @app.get("/api/scans/{scan_id}/zones")
     def zones(
         scan_id: str,

@@ -50,6 +50,7 @@ def test_scans_image_and_tiles(client):
     tile = c.get(f"/api/scans/C_9-01/tiles/{info['max_level']}/0_0.jpg")
     assert tile.status_code == 200 and tile.headers["content-type"] == "image/jpeg"
     assert c.get(f"/api/scans/C_9-01/tiles/{info['max_level']}/5_0.jpg").status_code == 404
+    assert len(c.get("/api/scans/C_9-01/annotations").json()["shapes"]) == 1
     crop = c.get("/api/scans/C_9-01/crop.jpg?x0=10&y0=10&x1=90&y1=50&side=32")
     assert crop.status_code == 200 and crop.headers["content-type"] == "image/jpeg"
     assert c.get("/api/scans/C_9-01/crop.jpg?x0=90&y0=10&x1=20&y1=50").status_code == 422

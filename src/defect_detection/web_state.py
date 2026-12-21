@@ -83,6 +83,9 @@ class AppState:
         self._scans = {
             a["acquisition_id"]: a for a in catalog["acquisitions"] if a["kind"] == "scan"
         }
+        # Annotations de l'annotateur, si le socle de données les a produites.
+        noted = self.processed / "annotations.json"
+        self._annotations = io.read_json(noted)["acquisitions"] if noted.exists() else {}
 
     # --- Modèle -----------------------------------------------------------------------
 
@@ -128,9 +131,31 @@ class AppState:
                 "height": a["height"],
                 "status": self.status(scan_id),
                 "seen_in_training": a["panel_id"] in trained,
+                "annotated": len(self._annotations.get(scan_id, {}).get("defects", [])),
             }
             for scan_id, a in sorted(self._scans.items())
         ]
+
+    def annotations(self, scan_id: str) -> dict:
+        """Formes tracées par l'annotateur sur ce scan, dans le repère d'affichage.
+
+        Le type de défaut n'est pas transmis : le site ne distingue pas les types. Une annotation
+        ne vaut que pour son scan ; l'absence de forme ne dit pas que la zone est sans défaut.
+        """
+        a = self._scan(scan_id)
+        rotated = a["height"] > a["width"]
+        shapes = []
+        for d in self._annotations.get(scan_id, {}).get("defects", []):
+            points = [[y, a["width"] - x] if rotated else [x, y] for x, y in d["points"]]
+            shapes.append(
+                {
+                    "id": d["defect_id"],
+                    "kind": d["shape_type"],
+                    "points": points,
+                    "view": view_box(d["bbox"], a["width"], rotated),
+                }
+            )
+        return {"shapes": shapes}
 
     def pyramid(self, scan_id: str) -> Pyramid:
         a = self._scan(scan_id)

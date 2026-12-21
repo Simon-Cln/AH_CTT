@@ -9,6 +9,7 @@ n'écoute que sur `127.0.0.1`.
 | `GET /api/scans/{id}/image` | Dimensions, taille des morceaux, niveau maximal. |
 | `GET /api/scans/{id}/tiles/{niveau}/{colonne}_{ligne}.jpg` | Un morceau d'image. |
 | `GET /api/scans/{id}/overview.jpg` | La pièce entière, réduite. |
+| `GET /api/scans/{id}/annotations` | Formes de l'annotateur dans le repère d'affichage (`id`, `kind`, `points`, `view`), sans le type de défaut. |
 | `GET /api/scans/{id}/crop.jpg?x0=&y0=&x1=&y1=&side=` | Extrait d'une boîte du repère d'affichage, d'au plus `side` px de côté (422 si la boîte est vide). |
 | `POST /api/scans/{id}/analysis` | Lance l'analyse si elle n'existe pas et ne tourne pas. |
 | `GET /api/scans/{id}/analysis/events` | Flux de l'avancement. |
