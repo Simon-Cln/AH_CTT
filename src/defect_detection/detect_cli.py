@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from . import io
-from .detect import detect_scan, load_model
+from .detect import MERGE_DISTANCE, MIN_CELLS, detect_scan, load_model
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -20,6 +20,15 @@ def _parser() -> argparse.ArgumentParser:
     scan.add_argument("--out-dir", default=None)
     scan.add_argument("--raw-dir", default="data/raw", help="données brutes à protéger")
     scan.add_argument("--batch-size", type=int, default=32)
+    scan.add_argument(
+        "--merge-distance",
+        type=int,
+        default=MERGE_DISTANCE,
+        help="écart maximal, en pixels, entre deux cases d'une même zone",
+    )
+    scan.add_argument(
+        "--min-cells", type=int, default=MIN_CELLS, help="taille minimale d'une zone listée"
+    )
     return parser
 
 
@@ -45,12 +54,20 @@ def cmd_scan(a, describer_factory=load_describer) -> str:
         raise io.UsageError(f"scan introuvable : {a.path}")
     model = load_model(a.model_dir)
     summary = detect_scan(
-        a.path, model, describer_factory(model["info"]), a.share, out_dir, a.batch_size
+        a.path,
+        model,
+        describer_factory(model["info"]),
+        a.share,
+        out_dir,
+        a.batch_size,
+        a.merge_distance,
+        a.min_cells,
     )
     for w in summary["warnings"]:
         print(f"attention : {w}", file=sys.stderr)
     return (
-        f"scan : {summary['scan']}, {summary['n_zones']} zones suspectes, "
+        f"scan : {summary['scan']}, zones suspectes listées : {summary['n_zones']} "
+        f"(trop petites, non listées : {summary['n_zones_dropped']}), "
         f"{100 * summary['share_flagged']:.2f} % de la pièce signalée ; résultats : {out_dir}"
     )
 

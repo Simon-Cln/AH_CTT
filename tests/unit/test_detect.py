@@ -52,8 +52,17 @@ def scan(tmp_path):
     return path
 
 
-def run(scan, tmp_path, share=0.02, name="out"):
-    return detect_scan(scan, MODEL, describe, share, tmp_path / name)
+def run(scan, tmp_path, share=0.02, name="out", merge_distance=0, min_cells=1):
+    """Réglages neutres par défaut (ceux de 006) ; le regroupement est testé à part."""
+    return detect_scan(
+        scan,
+        MODEL,
+        describe,
+        share,
+        tmp_path / name,
+        merge_distance=merge_distance,
+        min_cells=min_cells,
+    )
 
 
 def test_response_map_has_one_value_per_cell_and_none_outside_the_part():
@@ -118,13 +127,14 @@ def test_threshold_for_share():
 
 def test_find_zones_groups_neighbours_by_a_side():
     heat = np.array([[9.0, 9.0, 0.0], [0.0, 0.0, 8.0], [7.0, 0.0, 8.0]])
-    zones = find_zones(heat, 1.0, 10, 30, 30)
+    zones, dropped = find_zones(heat, 1.0, 10, 30, 30)
+    assert dropped == {"n_zones_dropped": 0, "dropped_cells": 0}
     assert [(z["rank"], z["n_cells"], z["x0"], z["y0"], z["x1"], z["y1"]) for z in zones] == [
         (1, 2, 0, 0, 20, 10),
         (2, 2, 20, 10, 30, 30),  # ne touche la première que par un coin
         (3, 1, 0, 20, 10, 30),
     ]
-    assert find_zones(heat, None, 10, 30, 30) == []
+    assert find_zones(heat, None, 10, 30, 30)[0] == []
 
 
 def test_nothing_to_flag_is_not_an_error(scan, tmp_path):
@@ -202,7 +212,8 @@ def test_command(scan, model_dir, tmp_path, capsys):
     out = tmp_path / "detections"
     base = ["scan", str(scan), "--model-dir", str(model_dir), "--raw-dir", str(scan.parent)]
     assert detect_cli.main([*base, "--out-dir", str(out), "--share", "0.02"], factory) == 0
-    assert "2 zones suspectes" in capsys.readouterr().out
+    out_text = capsys.readouterr().out
+    assert "zones suspectes listées : 1 (trop petites, non listées : 0)" in out_text
     assert sorted(p.name for p in out.iterdir()) == ["carte.jpg", "resume.json", "zones.csv"]
 
     before = snapshot(scan.parent)
@@ -216,3 +227,72 @@ def test_command(scan, model_dir, tmp_path, capsys):
     )
     assert detect_cli.main(["scan", "absent.png", "--model-dir", str(model_dir)], factory) == 2
     assert detect_cli.main([*base, "--out-dir", str(out), "--share", "2"], factory) == 2
+
+
+# --- Une liste lisible (007) ---------------------------------------------------------
+
+GRID = np.array(
+    [
+        [9.0, 0.0, 8.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0],
+        [0.0, 7.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    ]
+)
+
+
+def listed(zones):
+    return [
+        (z["rank"], z["n_cells"], z["x0"], z["y0"], z["x1"], z["y1"], z["score"]) for z in zones
+    ]
+
+
+def test_close_cells_form_one_zone_and_far_ones_stay_apart():
+    apart, _ = find_zones(GRID, 1.0, 10, 70, 40)
+    assert [z["n_cells"] for z in apart] == [1, 1, 1, 1]
+    merged, dropped = find_zones(GRID, 1.0, 10, 70, 40, merge_distance=20)
+    assert listed(merged) == [
+        (1, 2, 0, 0, 30, 10, 9.0),
+        (2, 1, 10, 30, 20, 40, 7.0),
+        (3, 1, 60, 20, 70, 30, 5.0),
+    ]
+    assert merged[0]["area_px"] == 200  # deux cases signalées, pas toute la boîte
+    assert dropped == {"n_zones_dropped": 0, "dropped_cells": 0}
+    everything, _ = find_zones(GRID, 1.0, 10, 70, 40, merge_distance=40)
+    assert listed(everything) == [(1, 4, 0, 0, 70, 40, 9.0)]
+
+
+def test_small_zones_are_left_out_and_counted():
+    zones, dropped = find_zones(GRID, 1.0, 10, 70, 40, merge_distance=20, min_cells=2)
+    assert listed(zones) == [(1, 2, 0, 0, 30, 10, 9.0)]
+    assert dropped == {"n_zones_dropped": 2, "dropped_cells": 2}
+    none, dropped = find_zones(GRID, 1.0, 10, 70, 40, min_cells=2)
+    assert none == [] and dropped == {"n_zones_dropped": 4, "dropped_cells": 4}
+
+
+def test_summary_tells_what_was_left_out(scan, tmp_path):
+    summary = detect_scan(scan, MODEL, describe, 0.02, tmp_path / "out")  # réglages par défaut
+    assert (summary["merge_distance_px"], summary["min_cells"]) == (64, 2)
+    zones = io.read_csv(tmp_path / "out" / "zones.csv")
+    kept = sum(int(z["n_cells"]) for z in zones)
+    assert kept + summary["dropped_cells"] == summary["flagged_cells"] == 3
+    # à 64 px les deux taches (écart de 8 cases de 8 px) se regroupent en une zone de 3 cases
+    assert [(z["rank"], z["n_cells"]) for z in zones] == [("1", "3")]
+    assert summary["n_zones_dropped"] == 0
+    assert any("très petites zones" in line for line in summary["reading"])
+
+
+def test_grouping_does_not_change_what_is_flagged(scan, tmp_path):
+    neutral = run(scan, tmp_path, name="neutre")
+    grouped = run(scan, tmp_path, name="groupe", merge_distance=16, min_cells=2)
+    for key in ("threshold", "flagged_cells", "share_flagged", "part_cells"):
+        assert neutral[key] == grouped[key]
+    assert (neutral["n_zones"], grouped["n_zones"], grouped["n_zones_dropped"]) == (2, 1, 1)
+    assert grouped["dropped_cells"] == 1
+
+
+@pytest.mark.parametrize(("merge_distance", "min_cells"), [(-1, 1), (1.5, 1), (0, 0), (0, True)])
+def test_invalid_grouping_settings_are_refused(scan, tmp_path, merge_distance, min_cells):
+    with pytest.raises(io.UsageError, match="regroupement|taille minimale"):
+        run(scan, tmp_path, merge_distance=merge_distance, min_cells=min_cells)
+    assert not (tmp_path / "out").exists()

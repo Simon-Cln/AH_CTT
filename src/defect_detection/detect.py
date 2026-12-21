@@ -22,12 +22,16 @@ from .tiling import grid
 
 BG_LEVEL = 16  # niveau de gris sous lequel un pixel est considéré comme du fond
 MIN_PART = 0.5  # part de pixels au-dessus du fond pour qu'une case soit « sur la pièce »
+MERGE_DISTANCE = 64  # écart maximal, en pixels, entre deux cases d'une même zone
+MIN_CELLS = 2  # nombre de cases en dessous duquel une zone n'est pas listée
 ZONE_HEADER = ["rank", "x0", "y0", "x1", "y1", "area_px", "n_cells", "score", "mean_score"]
 READING = [
     "Les zones signalées sont des zones suspectes à regarder, pas des défauts certifiés.",
     "Le réglage est une part de surface : l'outil signale toujours quelque chose, même sur une "
     "pièce sans défaut.",
     "Les zones sont des groupes de cases ; elles n'épousent pas le contour exact des défauts.",
+    "Les très petites zones ne sont pas listées : elles restent en rouge sur la carte et sont "
+    "décomptées ici. Pour les lister, baisser la taille minimale.",
 ]
 
 
@@ -129,12 +133,34 @@ def threshold_for_share(heat: np.ndarray, share: float) -> tuple[float | None, i
 
 
 def find_zones(
-    heat: np.ndarray, cut: float | None, cell: int, width: int, height: int
-) -> list[dict]:
-    """Zones signalées : cases voisines (par un côté) au-dessus du seuil, classées par score."""
+    heat: np.ndarray,
+    cut: float | None,
+    cell: int,
+    width: int,
+    height: int,
+    merge_distance: int = 0,
+    min_cells: int = 1,
+) -> tuple[list[dict], dict]:
+    """(zones listées classées par score, décompte de ce qui est écarté).
+
+    Deux cases signalées sont dans la même zone si leur écart ne dépasse pas
+    `merge_distance` pixels ; à distance nulle, il faut qu'elles se touchent par un côté. Les
+    zones de moins de `min_cells` cases ne sont pas listées, mais elles sont décomptées.
+    """
+    dropped = {"n_zones_dropped": 0, "dropped_cells": 0}
     if cut is None:
-        return []
+        return [], dropped
     mask = np.isfinite(heat) & (heat > cut)
+    reach = merge_distance // cell
+    if reach <= 0:  # voisinage par un côté
+        offsets = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+    else:  # voisinage carré : toutes les cases à `reach` cases au plus
+        offsets = [
+            (di, dj)
+            for di in range(-reach, reach + 1)
+            for dj in range(-reach, reach + 1)
+            if (di, dj) != (0, 0)
+        ]
     seen = np.zeros_like(mask)
     zones = []
     for i0, j0 in zip(*np.nonzero(mask), strict=True):
@@ -145,7 +171,8 @@ def find_zones(
         while stack:
             i, j = stack.pop()
             members.append((i, j))
-            for a, c in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)):
+            for di, dj in offsets:
+                a, c = i + di, j + dj
                 if (
                     0 <= a < mask.shape[0]
                     and 0 <= c < mask.shape[1]
@@ -154,6 +181,10 @@ def find_zones(
                 ):
                     seen[a, c] = True
                     stack.append((a, c))
+        if len(members) < min_cells:
+            dropped["n_zones_dropped"] += 1
+            dropped["dropped_cells"] += len(members)
+            continue
         rows = [m[0] for m in members]
         cols = [m[1] for m in members]
         values = np.array([heat[m] for m in members], dtype=np.float64)
@@ -172,7 +203,7 @@ def find_zones(
     zones.sort(key=lambda z: (-z["score"], z["y0"], z["x0"]))
     for rank, z in enumerate(zones, start=1):
         z["rank"] = rank
-    return zones
+    return zones, dropped
 
 
 def render_map(
@@ -218,11 +249,21 @@ def detect_scan(
     share: float,
     out_dir: str | Path,
     batch_size: int = 32,
+    merge_distance: int = MERGE_DISTANCE,
+    min_cells: int = MIN_CELLS,
 ) -> dict:
     """Détecte les zones suspectes d'un scan et écrit `carte.jpg`, `zones.csv`, `resume.json`."""
     path, out_dir = Path(path), Path(out_dir)
     if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 < share <= 1:
         raise io.UsageError("la part de surface à signaler doit être dans ]0, 1]")
+    if (
+        isinstance(merge_distance, bool)
+        or not isinstance(merge_distance, int)
+        or merge_distance < 0
+    ):
+        raise io.UsageError("la distance de regroupement doit être un entier positif ou nul")
+    if isinstance(min_cells, bool) or not isinstance(min_cells, int) or min_cells < 1:
+        raise io.UsageError("la taille minimale d'une zone doit être un entier d'au moins 1 case")
     if not path.is_file():
         raise io.UsageError(f"scan introuvable : {path}")
     try:
@@ -237,7 +278,7 @@ def detect_scan(
     height, width = pixels.shape
     part_cells = int(np.isfinite(heat).sum())
     cut, flagged = threshold_for_share(heat, share)
-    zones = find_zones(heat, cut, cell, width, height)
+    zones, dropped = find_zones(heat, cut, cell, width, height, merge_distance, min_cells)
 
     warnings = []
     panel = panel_id(path.name)
@@ -268,6 +309,9 @@ def detect_scan(
         "flagged_cells": flagged,
         "cell_px": cell,
         "n_zones": len(zones),
+        "merge_distance_px": merge_distance,
+        "min_cells": min_cells,
+        **dropped,
         "warnings": warnings,
         "reading": reading,
     }
