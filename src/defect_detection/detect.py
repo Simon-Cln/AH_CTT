@@ -22,7 +22,7 @@ from .tiling import grid
 
 BG_LEVEL = 16  # niveau de gris sous lequel un pixel est considéré comme du fond
 MIN_PART = 0.5  # part de pixels au-dessus du fond pour qu'une case soit « sur la pièce »
-MERGE_DISTANCE = 64  # écart maximal, en pixels, entre deux cases d'une même zone
+MERGE_DISTANCE = 128  # écart maximal, en pixels, entre deux cases d'une même zone
 MIN_CELLS = 2  # nombre de cases en dessous duquel une zone n'est pas listée
 ZONE_HEADER = ["rank", "x0", "y0", "x1", "y1", "area_px", "n_cells", "score", "mean_score"]
 READING = [

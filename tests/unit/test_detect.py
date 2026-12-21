@@ -272,11 +272,11 @@ def test_small_zones_are_left_out_and_counted():
 
 def test_summary_tells_what_was_left_out(scan, tmp_path):
     summary = detect_scan(scan, MODEL, describe, 0.02, tmp_path / "out")  # réglages par défaut
-    assert (summary["merge_distance_px"], summary["min_cells"]) == (64, 2)
+    assert (summary["merge_distance_px"], summary["min_cells"]) == (128, 2)
     zones = io.read_csv(tmp_path / "out" / "zones.csv")
     kept = sum(int(z["n_cells"]) for z in zones)
     assert kept + summary["dropped_cells"] == summary["flagged_cells"] == 3
-    # à 64 px les deux taches (écart de 8 cases de 8 px) se regroupent en une zone de 3 cases
+    # à 128 px les deux taches (écart de 8 cases de 8 px) se regroupent en une zone de 3 cases
     assert [(z["rank"], z["n_cells"]) for z in zones] == [("1", "3")]
     assert summary["n_zones_dropped"] == 0
     assert any("très petites zones" in line for line in summary["reading"])

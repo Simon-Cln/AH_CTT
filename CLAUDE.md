@@ -89,6 +89,8 @@ uv run ruff format .    # formatage
   seule. Détail : `specs/004-mesure-localisee/`.
 - Outil final : `defects-detect scan` applique le modèle `data/processed/models/defauts`
   (produit par `experiments/probe_dino.py --target all --weighting defects --final defauts`).
+  Les cases signalées distantes d'au plus 128 px forment une zone ; les zones de moins de
+  2 cases ne sont pas listées mais restent décomptées (`specs/007-zones-lisibles/`).
   Le réglage est une part de surface, pas un seuil absolu ; la performance à citer est celle de
   la validation croisée, jamais celle du modèle final. `describe.py` a besoin du groupe `ml` et
   ne doit être importé qu'à l'usage. Détail : `specs/006-outil-detection/`.

@@ -106,7 +106,10 @@ serait trompeur.
 
 ## Assumptions
 
-- Réglages par défaut : regroupement jusqu'à 64 px (deux cases) et taille minimale de 2 cases.
+- Réglages par défaut : regroupement jusqu'à 128 px (quatre cases) et taille minimale de
+  2 cases. Ils ont été choisis sur le scan de référence parmi quatre couples essayés : 64 px et
+  2 cases (205 zones), 128 px et 2 cases (119 zones, 1,2 % des cases écartées), 128 px et
+  4 cases (64 zones, 3,3 %), 64 px et 4 cases (99 zones, 6,1 %).
 - Un défaut isolé d'une seule case (32 px) n'est plus listé par défaut ; il reste visible sur la
   carte et compté dans le résumé. Ce compromis privilégie une liste parcourable.
 - Le classement reste fondé sur la réponse la plus forte de la zone.

@@ -85,8 +85,10 @@ zones classées de la plus suspecte à la moins suspecte (`zones.csv`) et un ré
 (`resume.json`). `--share` règle la part de la surface de la pièce à signaler.
 
 À savoir : les zones sont des endroits à regarder, pas des défauts certifiés ; l'outil signale
-toujours quelque chose, même sur une pièce sans défaut ; la liste contient beaucoup de très
-petites zones, les premières lignes sont les plus utiles.
+toujours quelque chose, même sur une pièce sans défaut. Les cases signalées proches (128 px au
+plus) forment une seule zone, et les zones d'une seule case ne sont pas listées : elles restent
+en rouge sur la carte et sont décomptées dans le résumé. `--merge-distance` et `--min-cells`
+règlent ces deux points.
 
 ### Évaluer un détecteur
 

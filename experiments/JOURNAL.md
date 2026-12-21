@@ -351,3 +351,23 @@ Deux exécutions sur `C_6` donnent des fichiers identiques. À 5 %, `C_6` donne 
 qu'une case de 32 px). La liste est classée, donc les premières lignes sont les plus utiles,
 mais sa longueur la rend difficile à parcourir en entier. Piste : fusionner les zones proches
 ou fixer une taille minimale.
+
+## 2026-12-21 — Une liste de zones lisible (`specs/007-zones-lisibles`)
+
+L'outil regroupe désormais en une zone les cases signalées distantes d'au plus 128 px, et ne
+liste pas les zones de moins de 2 cases. Sur `20251015/C_6.raw`, à 1 % de surface signalée :
+
+| Regroupement, taille minimale | Zones listées | Cases signalées non listées |
+|---|---|---|
+| aucun (006) | 751 | 0 |
+| 64 px, 2 cases | 205 | 143 sur 6 300 (2,3 %) |
+| **128 px, 2 cases (retenu)** | **119** | **75 (1,2 %)** |
+| 128 px, 4 cases | 64 | 205 (3,3 %) |
+| 64 px, 4 cases | 99 | 387 (6,1 %) |
+
+Dans tous les cas, les dix premières zones de l'ancienne liste restent recouvertes par les dix
+premières de la nouvelle. Le seuil et la surface signalée ne changent pas ; les cases non
+listées restent en rouge sur la carte et sont décomptées dans le résumé.
+
+Limite : les réglages ont été choisis sur un seul scan. La plus grande zone y fait
+2 176 x 5 632 px : un grand amas devient une seule ligne de la liste.

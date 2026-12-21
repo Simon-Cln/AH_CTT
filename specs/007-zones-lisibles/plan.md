@@ -64,7 +64,7 @@ tests/
 - **Taille minimale** : comptée en cases signalées de la zone, après regroupement.
 - **Résumé** : `merge_distance_px`, `min_cells`, `n_zones_dropped`, `dropped_cells` ; l'invariant
   est `cases listées + dropped_cells = flagged_cells`.
-- **Contrat** : `--merge-distance` (défaut `64`, `>= 0`) et `--min-cells` (défaut `2`, `>= 1`) ;
+- **Contrat** : `--merge-distance` (défaut `128`, `>= 0`) et `--min-cells` (défaut `2`, `>= 1`) ;
   valeurs invalides : code 2.
 
 ## Complexity Tracking
