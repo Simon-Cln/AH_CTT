@@ -103,8 +103,9 @@ Le site s'ouvre sur `http://127.0.0.1:8765`. Il ne tourne que sur le poste : auc
 résultat ne sort, polices et bibliothèques sont embarquées.
 
 Le site montre le travail du détecteur comme un contrôle par ressuage : un trait parcourt la
-pièce et dépose un voile blanc de révélateur, et le rouge ressort là où la surface réagit, en
-taches qui s'étalent. Les zones sont ensuite entourées et numérotées ; chacune est montrée par un
+pièce et dépose un voile blanc de révélateur, et la couleur ressort là où la surface réagit, en
+taches qui s'étalent. Les outils sont dans une barre de pictogrammes en haut de la pièce ; le
+bouton « ? » ouvre l'aide (clavier et lecture des résultats). Les zones sont ensuite entourées et numérotées ; chacune est montrée par un
 extrait de la surface réelle, et une lampe rasante fait ressortir le relief sous le curseur. Les
 taches sont un dessin des cases signalées ; les zones et leurs mesures sont exactement celles de
 la commande `defects-detect`.
@@ -112,7 +113,7 @@ la commande `defects-detect`.
 Clavier : `↓` et `↑` pour passer d'une zone à l'autre, `Échap` pour revenir à la pièce entière,
 `H` pour masquer taches et cercles, `R` pour le révélateur, `A` pour comparer avec les annotations
 (superposées, puis en rideau), `L` pour la lampe rasante, `M` pour le pied à coulisse, `Espace`
-pour la ronde d'inspection, `S` pour le crépitement.
+pour la ronde d'inspection, `S` pour le crépitement, `?` pour l'aide.
 
 La comparaison avec l'annotateur donne le nombre d'annotations du scan qu'une zone recoupe. Ce
 n'est pas une mesure de performance : l'annotateur n'a marqué que les plus gros défauts, et la

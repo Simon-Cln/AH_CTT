@@ -26,7 +26,7 @@ export class ZoneLayer {
   private items: Item[] = [];
   private leaving: Item[] = [];
   private selected: number | null = null;
-  private accent = "#d4002a";
+  private accent = "#ff5a00";
   private shapes: Shape[] = [];
   private compare: Compare = "off";
   private split = 0;
@@ -301,7 +301,7 @@ export class ZoneLayer {
 
   private rings(project: Project, width: number, height: number, marks: number): void {
     const c = this.context;
-    c.font = '700 14px "Big Shoulders Stencil Variable", sans-serif';
+    c.font = '700 11px "B612 Mono", monospace';
     c.textBaseline = "middle";
     c.lineCap = "round";
     c.lineJoin = "round";
@@ -343,7 +343,7 @@ export class ZoneLayer {
       const near = w > 30 && h > 16;
       if (item.appear > 0.6 && (chosen || item.zone.rank <= LABELLED || near)) {
         const text = String(item.zone.rank);
-        const tw = c.measureText(text).width + 9;
+        const tw = c.measureText(text).width + 10;
         const lx = cx - rx * 0.72 - tw;
         const ly = cy - ry * 0.72 - 17;
         // Les zones arrivent dans l'ordre des rangs : en cas de chevauchement, le rang le plus
@@ -353,9 +353,11 @@ export class ZoneLayer {
           labels.push([lx - 2, ly - 2, lx + tw + 2, ly + 19]);
           c.globalAlpha *= Math.min(1, (item.appear - 0.6) / 0.4);
           c.fillStyle = this.accent;
-          c.fillRect(lx, ly, tw, 17);
+          c.beginPath();
+          c.roundRect(lx, ly, tw, 17, 8.5);
+          c.fill();
           c.fillStyle = this.ink;
-          c.fillText(text, lx + 4.5, ly + 9.5);
+          c.fillText(text, lx + 5, ly + 9);
         }
       }
     }

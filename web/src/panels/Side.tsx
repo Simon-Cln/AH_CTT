@@ -4,6 +4,7 @@
 import { useEffect, useRef } from "react";
 import { type ImageInfo, type Zone, cropUrl } from "../api";
 import { percent, thousands } from "../geometry";
+import { Rotor } from "../Rotor";
 import type { State } from "../state";
 
 type Props = {
@@ -38,7 +39,7 @@ export function Side({ state, provisional, onBack, onAnalyse, onSelect, onHover 
     <aside className="volet volet--gauche" aria-label="Scan et zones">
       <header className="fiche">
         <button type="button" className="retour" onClick={onBack}>
-          <span aria-hidden="true">←</span> Planche des scans
+          <span aria-hidden="true">←</span> Scans
         </button>
         <h1 className="fiche__nom">
           {stem.replace("_", " ")}
@@ -68,45 +69,35 @@ export function Side({ state, provisional, onBack, onAnalyse, onSelect, onHover 
 
       {phase === "ouverture" && (
         <section className="volet__corps">
-          <p>
-            Cette pièce n'a pas encore été contrôlée. Elle se parcourt déjà : molette pour zoomer, glisser pour se
-            déplacer.
-          </p>
           <button type="button" className="action" onClick={onAnalyse} disabled={!modelReady}>
             <span>Lancer le contrôle</span>
             <span aria-hidden="true">→</span>
           </button>
-          <p className="note">
-            {modelReady
-              ? "Une minute environ. La pièce reste manipulable pendant le calcul."
-              : "Le modèle de détection n'a pas encore été produit."}
-          </p>
+          <p className="note">{modelReady ? "Environ une minute." : "Le modèle de détection n'a pas encore été produit."}</p>
         </section>
       )}
 
       {phase === "analyse" && progress && (
         <section className="volet__corps" aria-live="polite">
-          <p className="etiquette">Contrôle en cours</p>
-          <p className="grand">
-            {progress.preparing || progress.total === 0 ? "—" : percent(progress.done / progress.total, 0)}
-          </p>
+          <p className="etiquette">{progress.preparing ? "Préparation" : "Contrôle en cours"}</p>
+          <div className="avance">
+            <Rotor className="avance__rotor" />
+            <p className="grand">
+              {progress.preparing || progress.total === 0 ? "—" : percent(progress.done / progress.total, 0)}
+            </p>
+          </div>
           <dl className="mesures">
             <div>
-              <dt>Tuiles parcourues</dt>
+              <dt>Tuiles</dt>
               <dd>
                 {thousands(progress.done)} / {progress.total ? thousands(progress.total) : "—"}
               </dd>
             </div>
             <div>
-              <dt>Réactions pour l'instant</dt>
+              <dt>Réactions</dt>
               <dd>{thousands(provisional)}</dd>
             </div>
           </dl>
-          <p className="note">
-            {progress.preparing
-              ? "Préparation du détecteur…"
-              : "Le trait rouge dépose le révélateur. Derrière lui, le rouge ressort là où la surface réagit."}
-          </p>
         </section>
       )}
 
@@ -116,7 +107,7 @@ export function Side({ state, provisional, onBack, onAnalyse, onSelect, onHover 
             Zones suspectes <span className="etiquette__compte">{thousands(result.n_zones)}</span>
           </p>
           {zones.length === 0 ? (
-            <p className="note">Rien n'est signalé à ce réglage. Augmentez la part signalée pour voir des zones.</p>
+            <p className="note">Rien n'est signalé à ce réglage.</p>
           ) : (
             <ol className="contact" ref={sheet}>
               {zones.slice(0, SHOWN).map((zone, k) => (
@@ -136,8 +127,7 @@ export function Side({ state, provisional, onBack, onAnalyse, onSelect, onHover 
           )}
           {zones.length > SHOWN && (
             <p className="note">
-              Les {SHOWN} premières zones sont montrées, sur {thousands(zones.length)}. Les autres restent visibles sur
-              la pièce.
+              {SHOWN} premières zones sur {thousands(zones.length)}.
             </p>
           )}
         </section>

@@ -34,7 +34,9 @@ import {
   writeBlock,
 } from "./geometry";
 import { ARRIVE, QUICK, STATE, TRAVEL, seconds } from "./motion";
-import { Controls, type ToolSpec } from "./panels/Controls";
+import { Controls } from "./panels/Controls";
+import { Dock, type ToolSpec } from "./panels/Dock";
+import { Help } from "./panels/Help";
 import { Ruler, type RulerHandle } from "./panels/Ruler";
 import { ScanSheet } from "./panels/ScanSheet";
 import { Side } from "./panels/Side";
@@ -43,7 +45,7 @@ import { Crackle } from "./sound";
 import { type Margins, Viewer, type ViewerHandle } from "./viewer/Viewer";
 import type { Compare } from "./viewer/zoneLayer";
 
-const MARGINS: Margins = { left: 372, right: 332, top: 32, bottom: 148 };
+const MARGINS: Margins = { left: 356, right: 316, top: 84, bottom: 140 };
 const VEIL = 0.3; // le révélateur : un voile blanc léger, la surface reste lisible dessous
 const PAUSE = 3400; // ronde d'inspection : temps passé sur chaque zone, en millisecondes
 
@@ -66,7 +68,10 @@ export function App() {
   const [split, setSplit] = useState(() => Math.round(window.innerWidth / 2));
   const [gauging, setGauging] = useState(false);
   const [sound, setSound] = useState(false);
+  const [help, setHelp] = useState(false);
   const crackle = useRef(new Crackle());
+  const helpOpen = useRef(false);
+  helpOpen.current = help;
   const veil = useRef(VEIL);
   veil.current = developer ? VEIL : 0;
 
@@ -457,6 +462,7 @@ export function App() {
       const onSlider = (event.target as HTMLElement).tagName === "INPUT";
       if (!onSlider && (event.key === "ArrowDown" || event.key === "j")) dispatch({ type: "step", by: 1 });
       else if (!onSlider && (event.key === "ArrowUp" || event.key === "k")) dispatch({ type: "step", by: -1 });
+      else if (event.key === "Escape" && helpOpen.current) setHelp(false);
       else if (event.key === "Escape" || event.key === "0") overview();
       else if (event.key === "h" || event.key === "H") dispatch({ type: "marks" });
       else if (event.key === "r" || event.key === "R") setDeveloper((on) => !on);
@@ -464,6 +470,7 @@ export function App() {
       else if (event.key === "a" || event.key === "A") nextCompare();
       else if (event.key === "m" || event.key === "M") setGauging((on) => !on);
       else if (event.key === "s" || event.key === "S") setSound((on) => !on);
+      else if (event.key === "?") setHelp((on) => !on);
       else if (event.key === " " && (event.target as HTMLElement).tagName !== "BUTTON") setTouring((on) => !on);
       else return;
       event.preventDefault();
@@ -473,19 +480,21 @@ export function App() {
   }, [overview, nextCompare]);
 
   const tools: ToolSpec[] = [
-    { label: "Taches et cercles", keyName: "H", on: state.marks, onToggle: () => dispatch({ type: "marks" }) },
-    { label: "Révélateur", keyName: "R", on: developer, onToggle: () => setDeveloper((on) => !on) },
+    { id: "marks", label: "Taches et cercles", keyName: "H", on: state.marks, onToggle: () => dispatch({ type: "marks" }) },
+    { id: "developer", label: "Révélateur", keyName: "R", on: developer, onToggle: () => setDeveloper((on) => !on) },
     {
+      id: "compare",
       label: "Annotations",
       keyName: "A",
       on: compare !== "off",
       detail: compare === "overlay" ? "superposées" : compare === "curtain" ? "en rideau" : undefined,
       onToggle: nextCompare,
     },
-    { label: "Lampe rasante", keyName: "L", on: lamp, onToggle: () => setLamp((on) => !on) },
-    { label: "Pied à coulisse", keyName: "M", on: gauging, onToggle: () => setGauging((on) => !on) },
-    { label: "Ronde d'inspection", keyName: "Espace", on: touring, onToggle: () => setTouring((on) => !on) },
-    { label: "Crépitement", keyName: "S", on: sound, onToggle: () => setSound((on) => !on) },
+    { id: "lamp", label: "Lampe rasante", keyName: "L", on: lamp, onToggle: () => setLamp((on) => !on) },
+    { id: "gauge", label: "Pied à coulisse", keyName: "M", on: gauging, onToggle: () => setGauging((on) => !on) },
+    { id: "tour", label: "Ronde d'inspection", keyName: "Espace", on: touring, onToggle: () => setTouring((on) => !on) },
+    { id: "sound", label: "Crépitement", keyName: "S", on: sound, onToggle: () => setSound((on) => !on) },
+    { id: "help", label: "Aide", keyName: "?", on: help, onToggle: () => setHelp((on) => !on) },
   ];
   const matched =
     shapes.length && state.result ? { found: matchedShapes(shapes, state.result.zones), total: shapes.length } : null;
@@ -528,12 +537,13 @@ export function App() {
           <Controls
             state={state}
             flaggedNow={flaggedNow}
-            tools={tools}
             matched={matched}
             onShare={setShare}
             onStep={(by) => dispatch({ type: "step", by })}
             onOverview={overview}
           />
+          {(phase === "rassemblement" || phase === "exploration") && <Dock tools={tools} />}
+          {help && <Help reading={state.result?.reading ?? []} onClose={() => setHelp(false)} />}
           {compare === "curtain" && (
             <div
               className="rideau"

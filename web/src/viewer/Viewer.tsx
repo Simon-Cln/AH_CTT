@@ -107,11 +107,11 @@ export function Viewer({ handle, scanId, info, margins, onView, onPoint, onReady
       viewer.destroy();
       return;
     }
-    heat.setColors(tokenRgb("--penetrant"), tokenRgb("--penetrant-fonce"), tokenRgb("--revelateur"));
+    heat.setColors(tokenRgb("--signal"), tokenRgb("--signal-fonce"), tokenRgb("--revelateur"));
     const zones = new ZoneLayer(zoneCanvas.current!, invalidate);
     zones.setColors(
-      getComputedStyle(document.documentElement).getPropertyValue("--penetrant").trim(),
-      "#ffffff",
+      getComputedStyle(document.documentElement).getPropertyValue("--signal").trim(),
+      getComputedStyle(document.documentElement).getPropertyValue("--encre").trim(),
     );
     const uniforms: HeatUniforms = { cut: null, top: 1, floor: 0, marks: 1, veil: 0, reveal: 1, sweep: -1, split: -1 };
     document.fonts.ready.then(invalidate); // les numéros de zone attendent leur police

@@ -1,11 +1,12 @@
-// Accueil : la planche des scans. Un compteur ouvre la page, puis chaque panneau porte son
-// marquage au pochoir, comme sur une tôle, et ses scans en bandes couchées.
+// Accueil. Un rotor se lance pendant que les scans se comptent, puis la page se découvre :
+// un titre maigre, le disque du rotor, et les panneaux avec leurs scans en bandes couchées.
 
 import gsap from "gsap";
 import { useEffect, useRef, useState } from "react";
 import { type Scan, overviewUrl } from "../api";
 import { thousands } from "../geometry";
 import { reducedMotion } from "../motion";
+import { Rotor } from "../Rotor";
 
 type Props = {
   scans: Scan[];
@@ -13,7 +14,7 @@ type Props = {
   onOpen(scan: Scan, image: HTMLImageElement): void;
 };
 
-let entered = false; // le compteur ne joue qu'une fois par visite
+let entered = false; // l'ouverture ne joue qu'une fois par visite
 
 const two = (n: number) => String(n).padStart(2, "0");
 
@@ -21,35 +22,26 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
   const panels = new Map<string, Scan[]>();
   for (const scan of scans) panels.set(scan.panel_id, [...(panels.get(scan.panel_id) ?? []), scan]);
   const analysed = scans.filter((s) => s.status === "analyse").length;
-
   const annotated = scans.reduce((n, s) => n + s.annotated, 0);
+
   const [open, setOpen] = useState(entered || reducedMotion());
   const [tucked, setTucked] = useState(false);
-
-  // L'en-tête s'efface quand on descend et revient dès qu'on remonte.
-  useEffect(() => {
-    let last = window.scrollY;
-    const onScroll = () => {
-      const y = window.scrollY;
-      setTucked(y > last && y > 120);
-      last = y;
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
   const count = useRef<HTMLSpanElement>(null);
-  const disc = useRef<HTMLSpanElement>(null);
+  const starter = useRef<SVGGElement>(null);
+  const disc = useRef<SVGGElement>(null);
 
-  // Seuil : le compte des scans monte, puis la page se découvre.
+  // Ouverture : le rotor prend ses tours pendant que le compte des scans monte.
   useEffect(() => {
     if (open || scans.length === 0) return;
-    const counter = { n: 0 };
-    const tween = gsap.to(counter, {
+    const run = { n: 0, turns: 0 };
+    const tween = gsap.to(run, {
       n: scans.length,
-      duration: 1.1,
-      ease: "expo.inOut",
+      turns: 2.5,
+      duration: 1.5,
+      ease: "power2.in",
       onUpdate: () => {
-        if (count.current) count.current.textContent = two(Math.round(counter.n));
+        if (count.current) count.current.textContent = two(Math.round(run.n));
+        starter.current?.setAttribute("transform", `rotate(${run.turns * 360})`);
       },
       onComplete: () => {
         entered = true;
@@ -61,17 +53,33 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
     };
   }, [open, scans.length]);
 
-  // La tache rouge du titre suit le pointeur, avec retard.
+  // Le rotor de la page tourne au ralenti, et prend de la vitesse quand on fait défiler.
   useEffect(() => {
-    if (reducedMotion() || !disc.current) return;
-    const x = gsap.quickTo(disc.current, "x", { duration: 1.2, ease: "expo.out" });
-    const y = gsap.quickTo(disc.current, "y", { duration: 1.2, ease: "expo.out" });
-    const onMove = (event: PointerEvent) => {
-      x((event.clientX / window.innerWidth - 0.5) * 90);
-      y((event.clientY / window.innerHeight - 0.5) * 60);
+    if (reducedMotion()) return;
+    let angle = 0;
+    let boost = 0;
+    let last = window.scrollY;
+    const tick = () => {
+      const y = window.scrollY;
+      boost = Math.min(14, boost * 0.94 + Math.abs(y - last) * 0.05);
+      last = y;
+      angle = (angle + 0.12 + boost) % 360;
+      disc.current?.setAttribute("transform", `rotate(${angle})`);
     };
-    window.addEventListener("pointermove", onMove);
-    return () => window.removeEventListener("pointermove", onMove);
+    gsap.ticker.add(tick);
+    return () => gsap.ticker.remove(tick);
+  }, []);
+
+  // L'en-tête s'efface quand on descend et revient dès qu'on remonte.
+  useEffect(() => {
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      setTucked(y > last && y > 120);
+      last = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   // Chaque panneau se découvre en entrant à l'écran.
@@ -95,46 +103,36 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
 
   return (
     <main className={`planche${open ? " planche--ouverte" : ""}`} id="haut">
-      <header className={`entete${tucked ? " entete--rentree" : ""}`}>
-        <a className="entete__marque" href="#haut">
-          <span className="entete__pastille" aria-hidden="true" />
-          Ressuage
-        </a>
-        <nav className="entete__menu" aria-label="Sections">
-          <a href="#planche">
-            Planche <sup>{two(scans.length)}</sup>
-          </a>
-          <a href="#methode">Méthode</a>
-          <a href="#clavier">Clavier</a>
-        </nav>
-        <p className="entete__etat">
-          <span className={`entete__temoin${modelReady ? " entete__temoin--pret" : ""}`} aria-hidden="true" />
-          {modelReady ? "Détecteur prêt" : "Détecteur absent"} · poste local
-        </p>
-      </header>
-
       <div className="seuil" aria-hidden="true">
-        <span className="seuil__mot">Scans</span>
+        <Rotor ref={starter} className="seuil__rotor" />
         <span className="seuil__compte" ref={count}>
           00
         </span>
       </div>
 
-      <header className="tete">
+      <header className={`entete${tucked ? " entete--rentree" : ""}`}>
+        <a className="entete__marque" href="#haut">
+          <Rotor className="entete__rotor" />
+          Ressuage
+        </a>
+        <nav className="entete__menu" aria-label="Sections">
+          <a href="#planche">Scans</a>, <a href="#methode">Méthode</a>, <a href="#donnees">Données</a>
+        </nav>
+        <p className="entete__etat">{modelReady ? "Détecteur prêt" : "Détecteur absent"}</p>
+      </header>
+
+      <section className="tete">
+        <Rotor ref={disc} detail blades={5} className="tete__rotor" />
         <h1 className="titre">
           <span className="titre__masque">
             <span>Ressuage</span>
           </span>
-          <span className="titre__masque titre__masque--creux">
+          <span className="titre__masque titre__masque--second">
             <span>numérique</span>
           </span>
         </h1>
-        <span className="tete__tache" ref={disc} aria-hidden="true" />
         <div className="tete__bas">
-          <p className="tete__texte">
-            Le détecteur parcourt chaque pièce comme un contrôle par ressuage : un voile blanc de révélateur, puis
-            le rouge qui ressort là où la surface réagit. Choisissez une pièce.
-          </p>
+          <p className="tete__texte">Contrôle des carlingues d'hélicoptère, sur ce poste.</p>
           <dl className="tete__chiffres">
             <div>
               <dt>Scans</dt>
@@ -145,30 +143,25 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
               <dd>{two(panels.size)}</dd>
             </div>
             <div>
-              <dt>Analysés</dt>
-              <dd className={analysed ? "rouge" : undefined}>{two(analysed)}</dd>
+              <dt>Contrôlés</dt>
+              <dd>{two(analysed)}</dd>
             </div>
           </dl>
         </div>
         {!modelReady && (
           <p className="avis">
-            Le modèle de détection n'a pas encore été produit : vous pouvez parcourir les pièces, mais pas lancer
-            d'analyse. Voir « Détecter les zones suspectes » dans le README.
+            Le modèle de détection n'a pas encore été produit : les pièces se parcourent, mais le contrôle ne peut
+            pas être lancé. Voir le README.
           </p>
         )}
-      </header>
+      </section>
 
       <div id="planche" />
       {[...panels.entries()].map(([panel, list], index) => (
         <section key={panel} className="panneau" aria-label={`Panneau ${panel}`}>
           <div className="panneau__tete">
-            <span className="panneau__indice">
-              {two(index + 1)} / {two(panels.size)}
-            </span>
+            <span className="panneau__indice">{two(index + 1)}</span>
             <h2 className="panneau__nom">{panel.replace("_", " ")}</h2>
-            <span className="panneau__compte">
-              {list.length} scan{list.length > 1 ? "s" : ""}
-            </span>
           </div>
           <ul className="panneau__scans">
             {list.map((scan, k) => (
@@ -189,8 +182,8 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
                     <span className="bande__mesure">
                       {thousands(Math.max(scan.width, scan.height))} × {thousands(Math.min(scan.width, scan.height))}
                     </span>
-                    <span className={`bande__etat${scan.status === "analyse" ? " bande__etat--fait" : ""}`}>
-                      {scan.status === "analyse" ? "Analysé" : scan.status === "en_cours" ? "En cours" : "À analyser"}
+                    <span className="bande__etat">
+                      {scan.status === "analyse" ? "Contrôlé" : scan.status === "en_cours" ? "En cours" : ""}
                     </span>
                   </span>
                 </button>
@@ -201,49 +194,17 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
       ))}
 
       <footer className="pied">
-        <div className="pied__defile" aria-hidden="true">
-          <div>
-            {[0, 1].map((copy) => (
-              <span key={copy}>
-                {[...panels.keys()].map((panel) => (
-                  <i key={panel}>{panel.replace("_", " ")}</i>
-                ))}
-              </span>
-            ))}
-          </div>
-        </div>
         <div className="pied__colonnes">
           <section id="methode">
             <h2>Méthode</h2>
             <ol>
-              <li>Le détecteur donne une réponse à chaque case de 32 px. Les plus fortes sont signalées, selon la part choisie.</li>
+              <li>Le détecteur donne une réponse à chaque case de 32 px. Les plus fortes sont signalées.</li>
               <li>Les cases voisines forment une zone. Une zone est suspecte ; ce n'est pas un défaut certifié.</li>
               <li>L'annotateur n'a marqué que les plus gros défauts : une zone sans annotation n'est pas une erreur.</li>
               <li>Sur un panneau qui a servi à l'apprentissage, le résultat est optimiste.</li>
             </ol>
           </section>
-          <section id="clavier">
-            <h2>Clavier</h2>
-            <dl className="touches">
-              {[
-                ["↓ ↑", "Zone suivante, précédente"],
-                ["Échap", "Pièce entière"],
-                ["H", "Taches et cercles"],
-                ["R", "Révélateur"],
-                ["A", "Annotations : superposées, en rideau"],
-                ["L", "Lampe rasante"],
-                ["M", "Pied à coulisse"],
-                ["Espace", "Ronde d'inspection"],
-                ["S", "Crépitement"],
-              ].map(([key, role]) => (
-                <div key={key}>
-                  <dt>{key}</dt>
-                  <dd>{role}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-          <section>
+          <section id="donnees">
             <h2>Données</h2>
             <dl className="touches">
               <div>
@@ -258,22 +219,17 @@ export function ScanSheet({ scans, modelReady, onOpen }: Props) {
                 <dt>{annotated}</dt>
                 <dd>défauts annotés</dd>
               </div>
-              <div>
-                <dt>{two(analysed)}</dt>
-                <dd>scans contrôlés</dd>
-              </div>
             </dl>
           </section>
           <section>
             <h2>Poste</h2>
-            <p>
-              Tout tourne sur cette machine, à l'adresse 127.0.0.1. Aucune image, aucun résultat n'en sort ; polices
-              et bibliothèques sont embarquées.
-            </p>
+            <p>Tout tourne sur cette machine. Aucune image, aucun résultat n'en sort.</p>
           </section>
         </div>
         <p className="pied__mot" aria-hidden="true">
           Ressuage
+          <Rotor className="pied__rotor" blades={5} />
+          numérique
         </p>
         <div className="pied__bas">
           <span>Détection de défauts sur carlingues d'hélicoptère</span>

@@ -1,8 +1,7 @@
-// Trois écritures, toutes embarquées : le pochoir des marquages de tôle, et B612, la police
-// dessinée pour les écrans de cockpit d'Airbus, en version texte et en version à chasse fixe.
-import "@fontsource-variable/big-shoulders-stencil/wght.css";
-import "@fontsource/b612/400.css";
-import "@fontsource/b612/700.css";
+// Deux écritures, embarquées : Archivo, dont la largeur et la graisse varient (titres maigres et
+// larges comme une immatriculation, texte en largeur normale), et B612 Mono, la chasse fixe
+// dessinée pour les écrans de cockpit d'Airbus, pour tout ce qui se mesure.
+import "@fontsource-variable/archivo/standard.css";
 import "@fontsource/b612-mono/400.css";
 import "@fontsource/b612-mono/700.css";
 import "./styles/site.css";

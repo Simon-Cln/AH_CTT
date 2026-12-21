@@ -100,10 +100,12 @@ uv run ruff format .    # formatage
   site dans `web/` (React, OpenSeadragon, GSAP). Tout reste sur `127.0.0.1` : ne jamais ajouter
   de ressource chargée depuis un autre hôte (police, script, mesure d'usage). Les pièces sont
   présentées couchées : l'API parle le repère d'affichage, les zones gardent leurs coordonnées
-  de scan. Identité « ressuage » : fond craie, une seule couleur (rouge pénétrant) réservée à
-  ce que le détecteur signale, polices Big Shoulders Stencil et B612. Les taches rouges sont un
-  dessin des cases signalées ; zones et mesures restent celles de `defects-detect`. Détail :
-  `specs/008-interface-inspection/` et `specs/009-refonte-ressuage/` (`contracts/design.md`).
+  de scan. Direction « Rotor » : blanc et encre, sobre à l'écran ; une seule couleur vive
+  (orange haute visibilité) et seulement sur ce que le détecteur signale, jamais dans
+  l'habillage ; polices Archivo (maigre et large pour les titres) et B612 Mono ; pas de texte
+  d'explication dans les volets (tout est dans l'aide). Les taches sont un dessin des cases
+  signalées ; zones et mesures restent celles de `defects-detect`. Détail : `specs/008…`,
+  `specs/009…` et `specs/010-direction-rotor/contracts/design.md` (identité en vigueur).
 - Expériences dans `experiments/`, consignées dans `experiments/JOURNAL.md` ; les descripteurs
   DINOv2 sont en cache dans `data/processed/cache/features/`.
 - Résultats dans `data/processed/evaluations/`, hors git.

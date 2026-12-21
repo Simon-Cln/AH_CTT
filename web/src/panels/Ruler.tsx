@@ -64,7 +64,7 @@ export const Ruler = forwardRef<RulerHandle, Props>(function Ruler({ info, zones
     if (!(hi > lo)) return;
     const style = getComputedStyle(element);
     const ink = style.getPropertyValue("--encre").trim();
-    const red = style.getPropertyValue("--penetrant").trim();
+    const red = style.getPropertyValue("--signal").trim();
     const yOf = (v: number) => height - 2 - ((v - lo) / (hi - lo)) * (height - 6);
     const path = (close: boolean) => {
       c.beginPath();
@@ -186,7 +186,7 @@ export const Ruler = forwardRef<RulerHandle, Props>(function Ruler({ info, zones
       }}
     >
       <p className="regle__legende" aria-hidden="true">
-        <span>Tracé de la réponse le long de la pièce · cliquer pour s'y rendre, tirer pour relire le balayage</span>
+        <span>Réponse</span>
         <span ref={point} className="regle__point" />
       </p>
       <div className="regle__champ" ref={field}>

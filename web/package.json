@@ -10,8 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource-variable/big-shoulders-stencil": "^5.3.1",
-    "@fontsource/b612": "^5.3.1",
+    "@fontsource-variable/archivo": "^5.3.1",
     "@fontsource/b612-mono": "^5.3.1",
     "gsap": "^3.15.1",
     "openseadragon": "^6.1.1",

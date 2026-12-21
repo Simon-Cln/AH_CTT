@@ -1,5 +1,5 @@
-// Volet de droite : réglage de la part signalée, outils du contrôleur, zone choisie, et ce
-// que valent les résultats.
+// Volet de droite : le réglage, la comparaison avec l'annotateur, la zone choisie. Des chiffres
+// et des libellés ; les explications sont dans l'aide.
 
 import { percent, thousands } from "../geometry";
 import type { State } from "../state";
@@ -7,7 +7,6 @@ import type { State } from "../state";
 type Props = {
   state: State;
   flaggedNow: number; // cases signalées au réglage courant, calculé sur place pendant le geste
-  tools: ToolSpec[];
   /** Annotations de ce scan recoupées par une zone, ou null si le scan n'en a pas. */
   matched: { found: number; total: number } | null;
   onShare(share: number): void;
@@ -20,25 +19,9 @@ const MIN = 0.001;
 const MAX = 0.1;
 const toSlider = (share: number) => Math.log(share / MIN) / Math.log(MAX / MIN);
 const fromSlider = (t: number) => MIN * Math.pow(MAX / MIN, t);
-const STOPS = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1];
+const STOPS = [0.001, 0.01, 0.1];
 
-export type ToolSpec = { label: string; keyName: string; on: boolean; detail?: string; onToggle(): void };
-
-function Tool(props: ToolSpec) {
-  return (
-    <button type="button" className={`outil${props.on ? " outil--actif" : ""}`} aria-pressed={props.on} onClick={props.onToggle}>
-      <span className="outil__temoin" aria-hidden="true" />
-      <span>
-        {props.label}
-        {props.detail && <em>{props.detail}</em>}
-      </span>
-      <kbd>{props.keyName}</kbd>
-    </button>
-  );
-}
-
-export function Controls(props: Props) {
-  const { state, flaggedNow, tools, matched } = props;
+export function Controls({ state, flaggedNow, matched, onShare, onStep, onOverview }: Props) {
   const { result, share, selection, scan, phase } = state;
   if (!scan || !result || (phase !== "rassemblement" && phase !== "exploration")) return null;
   const zone = result.zones.find((z) => z.rank === selection) ?? null;
@@ -48,9 +31,9 @@ export function Controls(props: Props) {
     <aside className="volet volet--droit" aria-label="Réglage et lecture">
       <section className="volet__corps">
         <label className="etiquette" htmlFor="part">
-          Part de la pièce signalée
+          Part signalée
         </label>
-        <p className="grand grand--rouge">
+        <p className="grand">
           {whole}
           <span>,{decimals} %</span>
         </p>
@@ -64,7 +47,7 @@ export function Controls(props: Props) {
             step={0.002}
             value={toSlider(share)}
             style={{ "--rempli": `${toSlider(share) * 100}%` } as React.CSSProperties}
-            onChange={(event) => props.onShare(Number(fromSlider(Number(event.target.value)).toPrecision(3)))}
+            onChange={(event) => onShare(Number(fromSlider(Number(event.target.value)).toPrecision(3)))}
             aria-valuetext={percent(share)}
           />
           <div className="reglage__crans" aria-hidden="true">
@@ -77,52 +60,37 @@ export function Controls(props: Props) {
         </div>
         <dl className="mesures">
           <div>
-            <dt>Cases signalées</dt>
+            <dt>Cases</dt>
             <dd>
               {thousands(flaggedNow)} / {thousands(result.part_cells)}
             </dd>
           </div>
           <div>
-            <dt>Zones montrées</dt>
-            <dd>{thousands(result.n_zones)}</dd>
+            <dt>Zones</dt>
+            <dd>
+              {thousands(result.n_zones)}
+              {result.n_zones_dropped > 0 && <em> + {thousands(result.n_zones_dropped)} trop petites</em>}
+            </dd>
           </div>
           <div>
-            <dt>Trop petites, non montrées</dt>
-            <dd>{thousands(result.n_zones_dropped)}</dd>
+            <dt>Annotations recoupées</dt>
+            <dd>{matched ? `${matched.found} / ${matched.total}` : "aucune sur ce scan"}</dd>
           </div>
         </dl>
-      </section>
-
-      <section className="volet__corps outils" aria-label="Outils">
-        {tools.map((tool) => (
-          <Tool key={tool.keyName} {...tool} />
+        {result.warnings.map((warning) => (
+          <p key={warning} className="avis">
+            {warning}
+          </p>
         ))}
-      </section>
-
-      <section className="volet__corps" aria-label="Comparaison avec l'annotateur">
-        <p className="etiquette">Annotateur et détecteur</p>
-        {matched ? (
-          <>
-            <p className="rapport">
-              <span>{matched.found}</span> / {matched.total}
-            </p>
-            <p className="note">
-              annotations de ce scan recoupées par une zone, à ce réglage. L'annotateur n'a marqué que les plus
-              gros défauts : une zone sans annotation n'est pas une erreur.
-            </p>
-          </>
-        ) : (
-          <p className="note">Ce scan n'a pas d'annotation : il n'y a rien à comparer.</p>
-        )}
       </section>
 
       {zone && (
         <section className="volet__corps choisie" aria-live="polite" key={zone.rank}>
-          <p className="etiquette">Zone choisie</p>
-          <p className="grand grand--rouge">{zone.rank}</p>
+          <p className="etiquette">Zone</p>
+          <p className="grand">{zone.rank}</p>
           <dl className="mesures">
             <div>
-              <dt>Position dans le scan</dt>
+              <dt>Position</dt>
               <dd>
                 x {thousands(zone.x0)} · y {thousands(zone.y0)}
               </dd>
@@ -134,49 +102,23 @@ export function Controls(props: Props) {
               </dd>
             </div>
             <div>
-              <dt>Surface signalée</dt>
-              <dd>
-                {thousands(zone.area_px)} px² · {thousands(zone.n_cells)} cases
-              </dd>
-            </div>
-            <div>
               <dt>Score</dt>
               <dd>{zone.score.toFixed(2).replace(".", ",")}</dd>
             </div>
           </dl>
           <div className="pas">
-            <button type="button" onClick={() => props.onStep(-1)} disabled={zone.rank <= 1}>
-              <kbd>↑</kbd> Précédente
+            <button type="button" onClick={() => onStep(-1)} disabled={zone.rank <= 1} aria-label="Zone précédente">
+              ↑
             </button>
-            <button type="button" onClick={() => props.onStep(1)} disabled={zone.rank >= result.zones.length}>
-              Suivante <kbd>↓</kbd>
+            <button type="button" onClick={() => onStep(1)} disabled={zone.rank >= result.zones.length} aria-label="Zone suivante">
+              ↓
             </button>
-            <button type="button" onClick={props.onOverview}>
-              Pièce entière <kbd>Échap</kbd>
+            <button type="button" onClick={onOverview}>
+              Pièce entière
             </button>
           </div>
         </section>
       )}
-
-      <section className="volet__corps lecture">
-        {result.warnings.map((warning) => (
-          <p key={warning} className="avis">
-            {warning}
-          </p>
-        ))}
-        <details>
-          <summary className="etiquette">Ce que valent ces résultats</summary>
-          <ul>
-            <li>
-              Les taches rouges sont un dessin des cases signalées ; les zones et leurs mesures, elles, sont
-              exactes.
-            </li>
-            {result.reading.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        </details>
-      </section>
     </aside>
   );
 }
