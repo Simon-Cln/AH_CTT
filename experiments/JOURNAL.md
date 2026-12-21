@@ -21,6 +21,8 @@ Une tuile sans annotation signalée n'est pas forcément une erreur.
 | `seghead-dinov2-s14` | 98 / 206 (47,6 %) | 161 / 206 (78,2 %) | 76 / 206 (36,9 %) | 133 / 206 (64,6 %) |
 | **`probe-dinov2-s14-eq`** (appris sur la corrosion) | **105 / 206 (51,0 %)** | **163 / 206 (79,1 %)** | **77 / 206 (37,4 %)** | **142 / 206 (68,9 %)** |
 | `probe-dinov2-s14-tous` (appris sur tous les types) | 99 / 206 (48,1 %) | 164 / 206 (79,6 %) | 77 / 206 (37,4 %) | 138 / 206 (67,0 %) |
+| `probe-dinov2-s14-tous-net1` (un tour de nettoyage) | 102 / 206 (49,5 %) | 161 / 206 (78,2 %) | 75 / 206 (36,4 %) | 131 / 206 (63,6 %) |
+| `probe-dinov2-s14-tous-net3` (trois tours) | 96 / 206 (46,6 %) | 148 / 206 (71,8 %) | 64 / 206 (31,1 %) | 118 / 206 (57,3 %) |
 
 Les tableaux qui suivent, jusqu'aux entrées datées, sont ceux des protocoles précédents,
 centrés sur la corrosion. Ils sont conservés pour mémoire.
@@ -301,3 +303,28 @@ défaut. Code `4d7a13b`.
 sur tous les types, parce que c'est la cible fixée et que cela utilise les 269 défauts
 annotés ; le chiffre de référence reste de l'ordre de 4 défauts connus sur 5 retrouvés par
 tuile, et 2 sur 3 au bon endroit, pour 5 % de tuiles sans annotation signalées.
+
+## 2026-12-21 — Nettoyage des négatifs : apprendre malgré les oublis d'annotation
+
+**Idée** : les tuiles sans annotation contiennent des défauts non annotés, présentés au
+classifieur comme « sans défaut ». Après un premier apprentissage, on retire des négatifs les
+10 % de cases que le classifieur juge les plus suspectes, puis on réapprend ; un tour ou trois.
+Appris sur tous les types, pondération par défaut. Code `27210f1`.
+
+**Résultat** : pas de gain avec un tour, une dégradation avec trois.
+
+| Pour 5 % de tuiles sans annotation signalées | Sans nettoyage | Un tour | Trois tours |
+|---|---|---|---|
+| Par tuile | 164 / 206 | 161 / 206 | 148 / 206 |
+| Au bon endroit | 138 / 206 | 131 / 206 | 118 / 206 |
+
+**Pourquoi** : la mesure compare les défauts connus aux tuiles sans annotation du même scan.
+Retirer des négatifs les cases qui ressemblent à des défauts rend le classifieur plus
+indulgent envers ces surfaces : il signale davantage de tuiles sans annotation, et à part de
+tuiles signalées égale il lui reste moins de place pour les défauts connus. Le nettoyage ne
+peut améliorer que ce qu'on ne sait pas mesurer ici, à savoir les défauts non annotés.
+
+**Conclusion** : non retenu. Sans expert, on ne peut pas savoir si le classifieur nettoyé
+trouve plus de vrais défauts non annotés ; sur ce qu'on peut mesurer, il fait moins bien. Le
+réglage de référence reste le classifieur linéaire, pondération par défaut, appris sur tous les
+types, sans nettoyage (`probe-dinov2-s14-tous`).
