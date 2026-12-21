@@ -10,7 +10,9 @@ export function seconds(value: number): number {
   return reducedMotion() ? 0 : value;
 }
 
-export const QUICK = 0.18; // retour immédiat à un geste
-export const STATE = 0.45; // changement d'état
-export const ARRIVE = "power2.out"; // ce qui arrive : sortie douce, rien ne rebondit
-export const TRAVEL = "power2.inOut";
+// Relevé sur des sites primés (landonorris.com, obys.agency, rauno.me) : deux durées, 0,2 s et
+// 0,6 s, et une sortie « exponentielle » très franche, cubic-bezier(0.19, 1, 0.22, 1).
+export const QUICK = 0.2; // retour immédiat à un geste
+export const STATE = 0.6; // changement d'état
+export const ARRIVE = "expo.out"; // ce qui arrive : départ vif, pose longue, rien ne rebondit
+export const TRAVEL = "expo.inOut";

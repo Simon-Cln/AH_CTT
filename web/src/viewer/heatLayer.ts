@@ -1,8 +1,10 @@
-// Couche des réactions : la carte de réponse du détecteur, dessinée en WebGL par-dessus la pièce.
-// Une case est allumée si sa réponse dépasse le seuil ; ce qui n'est pas encore analysé reste
-// sous un voile ; un trait marque l'endroit où en est l'analyse.
+// Couche de ressuage : la carte de réponse du détecteur, dessinée en WebGL par-dessus la pièce
+// comme un contrôle par ressuage. Le trait d'analyse dépose un voile de révélateur blanc ;
+// derrière lui, le rouge ressort là où le détecteur réagit, en taches qui s'étalent. Le champ
+// est continu : en changeant le réglage, les taches grandissent ou se rétractent sans saut.
+// Les taches sont un dessin des cases signalées ; la liste des zones, elle, est exacte.
 
-import { type Heat, OFF, TODO } from "../geometry";
+import { type Heat, OFF } from "../geometry";
 
 const VERTEX = `#version 300 es
 in vec2 aPosition;
@@ -17,36 +19,76 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D uHeat;
 uniform float uCut;      // seuil ; une valeur immense = rien n'est signalé
-uniform float uTop;      // réponse la plus forte, pour doser l'intensité
-uniform float uMarks;    // opacité des marques (0 = surface nue)
-uniform float uVeil;     // opacité du voile sur ce qui n'est pas encore analysé
+uniform float uTop;      // réponse la plus forte
+uniform float uFloor;    // réponse la plus faible de la pièce
+uniform float uMarks;    // opacité des taches (0 = surface nue)
+uniform float uVeil;     // opacité du révélateur
 uniform float uReveal;   // part de la pièce déjà dévoilée, le long de son grand axe
 uniform float uSweep;    // position du trait d'analyse (négatif = pas de trait)
 uniform float uSpan;     // largeur de la pièce à l'écran, en pixels
+uniform vec2 uSize;      // colonnes, lignes
 uniform vec3 uAccent;
-uniform vec3 uGround;
+uniform vec3 uDeep;
+uniform vec3 uChalk;
 in vec2 vUv;
 out vec4 color;
+
+float raw(ivec2 p) {
+  return texelFetch(uHeat, clamp(p, ivec2(0), ivec2(uSize) - 1), 0).r;
+}
+// Hors pièce ou pas encore analysé : compte comme la réponse la plus faible.
+float value(ivec2 p) {
+  float v = raw(p);
+  return v < ${(OFF / 2).toExponential(3)} ? uFloor : v;
+}
+float inPart(ivec2 p) {
+  return raw(p) > ${(OFF / 2).toExponential(3)} ? 1.0 : 0.0;
+}
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+
 void main() {
-  float v = texture(uHeat, vUv).r;
-  // Derrière le trait, une case sans réponse est du fond déjà parcouru, pas une case en attente.
-  bool waiting = v < ${(TODO / 2 + OFF / 2).toExponential(3)} && (uSweep < 0.0 || vUv.x > uSweep);
-  bool hidden = waiting || vUv.x > uReveal;
-  bool part = v > ${(OFF / 2).toExponential(3)};
-  vec4 c = vec4(0.0);
-  if (hidden) {
-    c = vec4(uGround, 1.0) * uVeil;
-  } else if (part && v > uCut) {
-    float strength = clamp((v - uCut) / max(uTop - uCut, 0.001), 0.0, 1.0);
-    float a = uMarks * mix(0.3, 0.7, strength); // la surface reste lisible sous la marque
-    c = vec4(uAccent * a, a);
-  }
+  vec2 cells = vUv * uSize;
+  // Champ continu : la réponse interpolée entre les centres des cases. Au centre d'une case,
+  // il vaut exactement sa réponse : une case signalée est toujours tachée, et la tache est
+  // d'autant plus large que la réaction est forte ou que ses voisines réagissent aussi.
+  vec2 g = cells - 0.5;
+  ivec2 i = ivec2(floor(g));
+  vec2 f = fract(g);
+  f = f * f * (3.0 - 2.0 * f);
+  float field = mix(mix(value(i), value(i + ivec2(1, 0)), f.x), mix(value(i + ivec2(0, 1)), value(i + ivec2(1, 1)), f.x), f.y);
+  // Appartenance à la pièce, adoucie de la même façon : le révélateur n'a pas de bord en escalier.
+  float solid = mix(mix(inPart(i), inPart(i + ivec2(1, 0)), f.x), mix(inPart(i + ivec2(0, 1)), inPart(i + ivec2(1, 1)), f.x), f.y);
+
+  // Derrière le trait, le révélateur se dépose puis le rouge ressort peu à peu.
+  float past = uSweep < 0.0 ? 1.0e6 : (uSweep - vUv.x) * uSpan; // pixels d'écran derrière le trait
+  float shown = vUv.x > uReveal ? 0.0 : 1.0;
+  float settled = clamp(past / 60.0, 0.0, 1.0) * shown;
+  float bled = clamp(past / 220.0, 0.0, 1.0) * shown;
+
+  float grain = noise(cells * 1.7) - 0.5;
+  float fine = noise(cells * 7.0) - 0.5;
+  float t = (field - uCut) / max(uTop - uCut, 0.001) + grain * 0.05 + fine * 0.02 - (1.0 - bled) * 0.5;
+  float stain = smoothstep(-0.03, 0.03, t);
+  float halo = smoothstep(-0.13, 0.0, t) * (1.0 - stain);
+  float core = smoothstep(0.1, 0.65, t);
+
+  float dev = uVeil * settled * solid * (0.9 + 0.2 * fine);
+  vec4 c = vec4(uChalk * dev, dev);
+  float a = uMarks * bled * solid * (stain * mix(0.5, 0.82, core) + halo * 0.2);
+  c = c * (1.0 - a) + vec4(mix(uAccent, uDeep, core) * a, a);
   if (uSweep >= 0.0) {
-    float d = (vUv.x - uSweep) * uSpan;               // distance au trait, en pixels d'écran
-    float line = 1.0 - smoothstep(0.0, 1.4, abs(d));
-    float trail = d < 0.0 ? exp(d / 70.0) * 0.22 : 0.0; // sillage derrière le trait
-    float a = clamp(line + trail, 0.0, 1.0);
-    c = c * (1.0 - a) + vec4(uAccent * a, a);
+    float line = 1.0 - smoothstep(0.0, 1.2, abs(past));
+    c = c * (1.0 - line) + vec4(uAccent * line, line);
   }
   color = c;
 }`;
@@ -54,6 +96,7 @@ void main() {
 export type HeatUniforms = {
   cut: number | null;
   top: number;
+  floor: number;
   marks: number;
   veil: number;
   reveal: number;
@@ -70,8 +113,10 @@ export class HeatLayer {
   private positions: WebGLBuffer;
   private texture: WebGLTexture | null = null;
   private uniforms: Record<string, WebGLUniformLocation | null> = {};
-  private accent: [number, number, number] = [0.85, 0.28, 0.06];
-  private ground: [number, number, number] = [0.93, 0.93, 0.92];
+  private accent: [number, number, number] = [0.83, 0, 0.16];
+  private deep: [number, number, number] = [0.5, 0, 0.1];
+  private chalk: [number, number, number] = [0.95, 0.95, 0.93];
+  private size: [number, number] = [1, 1];
   ready = false;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -80,7 +125,21 @@ export class HeatLayer {
     this.gl = gl;
     this.program = this.link();
     gl.useProgram(this.program);
-    for (const name of ["uHeat", "uCut", "uTop", "uMarks", "uVeil", "uReveal", "uSweep", "uSpan", "uAccent", "uGround"]) {
+    for (const name of [
+      "uHeat",
+      "uCut",
+      "uTop",
+      "uFloor",
+      "uMarks",
+      "uVeil",
+      "uReveal",
+      "uSweep",
+      "uSpan",
+      "uSize",
+      "uAccent",
+      "uDeep",
+      "uChalk",
+    ]) {
       this.uniforms[name] = gl.getUniformLocation(this.program, name);
     }
     const vao = gl.createVertexArray();
@@ -123,10 +182,11 @@ export class HeatLayer {
     return program;
   }
 
-  /** Couleurs lues dans les jetons de la page : l'accent et le fond. */
-  setColors(accent: [number, number, number], ground: [number, number, number]): void {
+  /** Couleurs lues dans les jetons de la page : le pénétrant, son cœur sombre, le révélateur. */
+  setColors(accent: [number, number, number], deep: [number, number, number], chalk: [number, number, number]): void {
     this.accent = accent;
-    this.ground = ground;
+    this.deep = deep;
+    this.chalk = chalk;
   }
 
   /** Charge toute la carte (une valeur par case). */
@@ -140,6 +200,7 @@ export class HeatLayer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.size = [heat.cols, heat.rows];
     this.ready = true;
   }
 
@@ -186,13 +247,16 @@ export class HeatLayer {
     gl.uniform1i(this.uniforms.uHeat, 0);
     gl.uniform1f(this.uniforms.uCut, u.cut === null ? NOTHING : Number.isFinite(u.cut) ? u.cut : -NOTHING);
     gl.uniform1f(this.uniforms.uTop, u.top);
+    gl.uniform1f(this.uniforms.uFloor, u.floor);
+    gl.uniform2fv(this.uniforms.uSize, this.size);
     gl.uniform1f(this.uniforms.uMarks, u.marks);
     gl.uniform1f(this.uniforms.uVeil, u.veil);
     gl.uniform1f(this.uniforms.uReveal, u.reveal);
     gl.uniform1f(this.uniforms.uSweep, u.sweep);
     gl.uniform1f(this.uniforms.uSpan, Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]));
     gl.uniform3fv(this.uniforms.uAccent, this.accent);
-    gl.uniform3fv(this.uniforms.uGround, this.ground);
+    gl.uniform3fv(this.uniforms.uDeep, this.deep);
+    gl.uniform3fv(this.uniforms.uChalk, this.chalk);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }

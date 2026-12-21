@@ -1,4 +1,5 @@
-// Volet de droite : réglage de la part signalée, zone choisie, ce que valent les résultats.
+// Volet de droite : réglage de la part signalée, outils du contrôleur, zone choisie, et ce
+// que valent les résultats.
 
 import { percent, thousands } from "../geometry";
 import type { State } from "../state";
@@ -6,8 +7,14 @@ import type { State } from "../state";
 type Props = {
   state: State;
   flaggedNow: number; // cases signalées au réglage courant, calculé sur place pendant le geste
+  developer: boolean;
+  lamp: boolean;
+  touring: boolean;
   onShare(share: number): void;
   onMarks(): void;
+  onDeveloper(): void;
+  onLamp(): void;
+  onTour(): void;
   onStep(by: 1 | -1): void;
   onOverview(): void;
 };
@@ -17,11 +24,24 @@ const MIN = 0.001;
 const MAX = 0.1;
 const toSlider = (share: number) => Math.log(share / MIN) / Math.log(MAX / MIN);
 const fromSlider = (t: number) => MIN * Math.pow(MAX / MIN, t);
+const STOPS = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1];
 
-export function Controls({ state, flaggedNow, onShare, onMarks, onStep, onOverview }: Props) {
+function Tool(props: { label: string; keyName: string; on: boolean; onToggle(): void }) {
+  return (
+    <button type="button" className={`outil${props.on ? " outil--actif" : ""}`} aria-pressed={props.on} onClick={props.onToggle}>
+      <span className="outil__temoin" aria-hidden="true" />
+      <span>{props.label}</span>
+      <kbd>{props.keyName}</kbd>
+    </button>
+  );
+}
+
+export function Controls(props: Props) {
+  const { state, flaggedNow, developer, lamp, touring } = props;
   const { result, share, marks, selection, scan, phase } = state;
   if (!scan || !result || (phase !== "rassemblement" && phase !== "exploration")) return null;
   const zone = result.zones.find((z) => z.rank === selection) ?? null;
+  const [whole, decimals] = percent(share).replace(/\s*%/, "").split(",");
 
   return (
     <aside className="volet volet--droit" aria-label="Réglage et lecture">
@@ -29,19 +49,31 @@ export function Controls({ state, flaggedNow, onShare, onMarks, onStep, onOvervi
         <label className="etiquette" htmlFor="part">
           Part de la pièce signalée
         </label>
-        <p className="chiffre">{percent(share)}</p>
-        <input
-          id="part"
-          className="curseur"
-          type="range"
-          min={0}
-          max={1}
-          step={0.002}
-          value={toSlider(share)}
-          style={{ "--rempli": `${toSlider(share) * 100}%` } as React.CSSProperties}
-          onChange={(event) => onShare(Number(fromSlider(Number(event.target.value)).toPrecision(3)))}
-          aria-valuetext={percent(share)}
-        />
+        <p className="grand grand--rouge">
+          {whole}
+          <span>,{decimals} %</span>
+        </p>
+        <div className="reglage">
+          <input
+            id="part"
+            className="curseur"
+            type="range"
+            min={0}
+            max={1}
+            step={0.002}
+            value={toSlider(share)}
+            style={{ "--rempli": `${toSlider(share) * 100}%` } as React.CSSProperties}
+            onChange={(event) => props.onShare(Number(fromSlider(Number(event.target.value)).toPrecision(3)))}
+            aria-valuetext={percent(share)}
+          />
+          <div className="reglage__crans" aria-hidden="true">
+            {STOPS.map((stop) => (
+              <span key={stop} style={{ left: `${toSlider(stop) * 100}%` }}>
+                {String(stop * 100).replace(".", ",")}
+              </span>
+            ))}
+          </div>
+        </div>
         <dl className="mesures">
           <div>
             <dt>Cases signalées</dt>
@@ -50,23 +82,27 @@ export function Controls({ state, flaggedNow, onShare, onMarks, onStep, onOvervi
             </dd>
           </div>
           <div>
-            <dt>Zones listées</dt>
+            <dt>Zones montrées</dt>
             <dd>{thousands(result.n_zones)}</dd>
           </div>
           <div>
-            <dt>Trop petites, non listées</dt>
+            <dt>Trop petites, non montrées</dt>
             <dd>{thousands(result.n_zones_dropped)}</dd>
           </div>
         </dl>
-        <button type="button" className="bascule" aria-pressed={!marks} onClick={onMarks}>
-          {marks ? "Masquer les marques" : "Montrer les marques"} <kbd>H</kbd>
-        </button>
+      </section>
+
+      <section className="volet__corps outils" aria-label="Outils">
+        <Tool label="Taches et cercles" keyName="H" on={marks} onToggle={props.onMarks} />
+        <Tool label="Révélateur" keyName="R" on={developer} onToggle={props.onDeveloper} />
+        <Tool label="Lampe rasante" keyName="L" on={lamp} onToggle={props.onLamp} />
+        <Tool label="Ronde d'inspection" keyName="Espace" on={touring} onToggle={props.onTour} />
       </section>
 
       {zone && (
-        <section className="volet__corps fiche" aria-live="polite">
+        <section className="volet__corps choisie" aria-live="polite" key={zone.rank}>
           <p className="etiquette">Zone choisie</p>
-          <p className="chiffre chiffre--accent">{zone.rank}</p>
+          <p className="grand grand--rouge">{zone.rank}</p>
           <dl className="mesures">
             <div>
               <dt>Position dans le scan</dt>
@@ -92,13 +128,13 @@ export function Controls({ state, flaggedNow, onShare, onMarks, onStep, onOvervi
             </div>
           </dl>
           <div className="pas">
-            <button type="button" onClick={() => onStep(-1)} disabled={zone.rank <= 1}>
+            <button type="button" onClick={() => props.onStep(-1)} disabled={zone.rank <= 1}>
               <kbd>↑</kbd> Précédente
             </button>
-            <button type="button" onClick={() => onStep(1)} disabled={zone.rank >= result.zones.length}>
+            <button type="button" onClick={() => props.onStep(1)} disabled={zone.rank >= result.zones.length}>
               Suivante <kbd>↓</kbd>
             </button>
-            <button type="button" onClick={onOverview}>
+            <button type="button" onClick={props.onOverview}>
               Pièce entière <kbd>Échap</kbd>
             </button>
           </div>
@@ -114,6 +150,10 @@ export function Controls({ state, flaggedNow, onShare, onMarks, onStep, onOvervi
         <details>
           <summary className="etiquette">Ce que valent ces résultats</summary>
           <ul>
+            <li>
+              Les taches rouges sont un dessin des cases signalées ; les zones et leurs mesures, elles, sont
+              exactes.
+            </li>
             {result.reading.map((line) => (
               <li key={line}>{line}</li>
             ))}

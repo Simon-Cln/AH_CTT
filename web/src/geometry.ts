@@ -73,6 +73,18 @@ export function cutFor(ordered: Float32Array, share: number): { cut: number | nu
   return { cut, flagged: lo };
 }
 
+/** Réponse la plus forte de chaque colonne de cases : le tracé le long de la pièce (NaN = rien). */
+export function columnPeaks(heat: Heat): Float32Array {
+  const peaks = new Float32Array(heat.cols).fill(Number.NaN);
+  for (let r = 0; r < heat.rows; r++) {
+    for (let c = 0; c < heat.cols; c++) {
+      const v = heat.values[r * heat.cols + c];
+      if (v > OFF / 2 && !(v <= peaks[c])) peaks[c] = v;
+    }
+  }
+  return peaks;
+}
+
 export type Frame = { cx: number; cy: number; w: number }; // centre et largeur vue, en pixels d'image
 
 /** Cadrage d'une boîte : elle occupe au plus `fill` de la vue, sans descendre sous `minWidth`. */

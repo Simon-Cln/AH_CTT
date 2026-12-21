@@ -16,7 +16,19 @@ import {
   overviewUrl,
   startAnalysis,
 } from "./api";
-import { type Heat, OFF, TODO, cutFor, emptyHeat, frameFor, normalize, sortedPart, writeBlock } from "./geometry";
+import {
+  type Heat,
+  OFF,
+  TODO,
+  columnPeaks,
+  cutFor,
+  emptyHeat,
+  frameFor,
+  normalize,
+  sortedPart,
+  thousands,
+  writeBlock,
+} from "./geometry";
 import { ARRIVE, QUICK, STATE, TRAVEL, seconds } from "./motion";
 import { Controls } from "./panels/Controls";
 import { Ruler, type RulerHandle } from "./panels/Ruler";
@@ -25,8 +37,9 @@ import { Side } from "./panels/Side";
 import { initial, reducer } from "./state";
 import { type Margins, Viewer, type ViewerHandle } from "./viewer/Viewer";
 
-const MARGINS: Margins = { left: 344, right: 320, top: 32, bottom: 96 };
-const VEIL = 0.62; // ce qui n'est pas encore analysé reste estompé
+const MARGINS: Margins = { left: 372, right: 332, top: 32, bottom: 148 };
+const VEIL = 0.3; // le révélateur : un voile blanc léger, la surface reste lisible dessous
+const PAUSE = 3400; // ronde d'inspection : temps passé sur chaque zone, en millisecondes
 
 type Lift = { src: string; from: DOMRect }; // la vignette cliquée, en route vers la pièce
 
@@ -39,6 +52,11 @@ export function App() {
   const [lift, setLift] = useState<Lift | null>(null);
   const [provisional, setProvisional] = useState(0);
   const [flaggedNow, setFlaggedNow] = useState(0);
+  const [developer, setDeveloper] = useState(true);
+  const [lamp, setLamp] = useState(false);
+  const [touring, setTouring] = useState(false);
+  const veil = useRef(VEIL);
+  veil.current = developer ? VEIL : 0;
 
   const viewer = useRef<ViewerHandle | null>(null);
   const ruler = useRef<RulerHandle>(null);
@@ -74,6 +92,8 @@ export function App() {
     heat.current = null;
     ordered.current = new Float32Array();
     setLift(null);
+    setLamp(false);
+    setTouring(false);
     dispatch({ type: "close" });
     listScans()
       .then(({ scans, model }) => dispatch({ type: "scans", scans, modelReady: model !== null }))
@@ -88,7 +108,9 @@ export function App() {
     const { cut, flagged } = cutFor(ordered.current, share);
     v.uniforms.cut = cut;
     v.uniforms.top = ordered.current.length ? ordered.current[0] : 1;
+    v.uniforms.floor = ordered.current.length ? ordered.current[ordered.current.length - 1] : 0;
     v.invalidate();
+    if (heat.current) ruler.current?.setTrace(columnPeaks(heat.current), cut);
     return flagged;
   }, []);
 
@@ -100,7 +122,7 @@ export function App() {
     setFlaggedNow(applyCut(current.current.share));
     v.zones.setZones(result.zones, "gather");
     dispatch({ type: "gathering", result });
-    const settle = seconds(Math.min(result.zones.length * 0.022, 1.3) + 0.55);
+    const settle = seconds(Math.min(result.zones.length * 0.022, 1.3) + 0.9);
     gsap.delayedCall(settle, () => dispatch({ type: "exploring" }));
   }, [applyCut]);
 
@@ -112,21 +134,20 @@ export function App() {
     heat.current = { ...loaded, values: normalize(loaded.values) };
     ordered.current = sortedPart(heat.current.values);
     v.heat.setHeat(heat.current);
-    Object.assign(v.uniforms, { veil: VEIL, reveal: 0, sweep: 0, marks: 1 });
+    Object.assign(v.uniforms, { veil: veil.current, reveal: 1, sweep: 0, marks: 1 });
     applyCut(current.current.share);
     const pass = { at: 0 };
     gsap.to(pass, {
-      at: 1,
-      duration: seconds(0.9),
+      at: 1.25, // le trait sort de la pièce : les dernières taches finissent de ressortir
+      duration: seconds(1.6),
       ease: TRAVEL,
       onUpdate: () => {
-        v.uniforms.reveal = pass.at;
         v.uniforms.sweep = pass.at;
-        ruler.current?.setSweep(pass.at);
+        ruler.current?.setSweep(pass.at > 1 ? -1 : pass.at);
         v.invalidate();
       },
       onComplete: () => {
-        Object.assign(v.uniforms, { reveal: 1, sweep: -1, veil: 0 });
+        Object.assign(v.uniforms, { reveal: 1, sweep: -1 });
         ruler.current?.setSweep(-1);
         v.invalidate();
       },
@@ -147,8 +168,7 @@ export function App() {
       } else if (event.type === "start") {
         heat.current = emptyHeat(event.rows, event.cols, event.cell);
         v.heat.setHeat(heat.current);
-        Object.assign(v.uniforms, { cut: null, reveal: 1, sweep: 0, marks: 1, veil: 0 });
-        gsap.to(v.uniforms, { veil: VEIL, duration: seconds(STATE), ease: ARRIVE, onUpdate: v.invalidate });
+        Object.assign(v.uniforms, { cut: null, reveal: 1, sweep: 0, marks: 1, veil: veil.current });
         dispatch({ type: "progress", done: 0, total: event.total });
       } else if (event.type === "batch" && heat.current) {
         const values = decodeValues(event.data);
@@ -188,16 +208,16 @@ export function App() {
         ordered.current = sortedPart(heat.current.values);
         gsap.killTweensOf(sweep);
         gsap.to(sweep, {
-          at: 1.02,
-          duration: seconds(STATE),
+          at: 1.25,
+          duration: seconds(1.2),
           ease: ARRIVE,
           onUpdate: () => {
             v.uniforms.sweep = sweep.at;
-            ruler.current?.setSweep(Math.min(1, sweep.at));
+            ruler.current?.setSweep(sweep.at > 1 ? -1 : sweep.at);
             v.invalidate();
           },
           onComplete: () => {
-            Object.assign(v.uniforms, { sweep: -1, veil: 0 });
+            Object.assign(v.uniforms, { sweep: -1 });
             ruler.current?.setSweep(-1);
             v.invalidate();
           },
@@ -302,8 +322,45 @@ export function App() {
   }, [state.marks]);
 
   const overview = useCallback(() => {
+    setTouring(false);
     dispatch({ type: "select", rank: null });
     viewer.current?.home();
+  }, []);
+
+  // --- Outils du contrôleur : révélateur, lampe rasante, ronde d'inspection ----------
+
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v || !v.heat.ready) return;
+    gsap.to(v.uniforms, { veil: developer ? VEIL : 0, duration: seconds(STATE), ease: ARRIVE, onUpdate: v.invalidate });
+  }, [developer]);
+
+  useEffect(() => {
+    viewer.current?.lamp(lamp);
+  }, [lamp]);
+
+  // La ronde passe d'une zone à la suivante, de la plus suspecte à la moins suspecte.
+  useEffect(() => {
+    if (!touring) return;
+    if (current.current.selection === null) dispatch({ type: "step", by: 1 });
+    const timer = window.setInterval(() => {
+      const { selection, result } = current.current;
+      if (!result || selection === null || selection >= result.zones.length) setTouring(false);
+      else dispatch({ type: "step", by: 1 });
+    }, PAUSE);
+    return () => window.clearInterval(timer);
+  }, [touring]);
+
+  const point = useCallback((p: { x: number; y: number } | null) => {
+    const info = current.current.info;
+    if (!p || !info) {
+      ruler.current?.setPoint("");
+      return;
+    }
+    // Les pièces sont couchées : on redonne la position dans le scan d'origine.
+    const x = info.rotated ? info.scan_width - p.y : p.x;
+    const y = info.rotated ? p.x : p.y;
+    ruler.current?.setPoint(`x ${thousands(Math.round(x))} · y ${thousands(Math.round(y))}`);
   }, []);
 
   // --- Clavier ----------------------------------------------------------------------
@@ -319,6 +376,9 @@ export function App() {
       else if (!onSlider && (event.key === "ArrowUp" || event.key === "k")) dispatch({ type: "step", by: -1 });
       else if (event.key === "Escape" || event.key === "0") overview();
       else if (event.key === "h" || event.key === "H") dispatch({ type: "marks" });
+      else if (event.key === "r" || event.key === "R") setDeveloper((on) => !on);
+      else if (event.key === "l" || event.key === "L") setLamp((on) => !on);
+      else if (event.key === " " && (event.target as HTMLElement).tagName !== "BUTTON") setTouring((on) => !on);
       else return;
       event.preventDefault();
     };
@@ -349,6 +409,7 @@ export function App() {
             info={info}
             margins={MARGINS}
             onView={(view) => ruler.current?.setView(view.x0, view.x1)}
+            onPoint={point}
             onReady={ready}
             onFailure={(text) => dispatch({ type: "error", message: text })}
           />
@@ -363,8 +424,14 @@ export function App() {
           <Controls
             state={state}
             flaggedNow={flaggedNow}
+            developer={developer}
+            lamp={lamp}
+            touring={touring}
             onShare={setShare}
             onMarks={() => dispatch({ type: "marks" })}
+            onDeveloper={() => setDeveloper((on) => !on)}
+            onLamp={() => setLamp((on) => !on)}
+            onTour={() => setTouring((on) => !on)}
             onStep={(by) => dispatch({ type: "step", by })}
             onOverview={overview}
           />

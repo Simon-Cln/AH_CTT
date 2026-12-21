@@ -100,14 +100,18 @@ uv run --group ml --group web defects-web
 ```
 
 Le site s'ouvre sur `http://127.0.0.1:8765`. Il ne tourne que sur le poste : aucune image, aucun
-résultat ne sort, polices et bibliothèques sont embarquées. On y choisit une pièce, on la
-parcourt, on lance son analyse et on la voit progresser sur la pièce elle-même ; les réactions
-se rassemblent ensuite en zones numérotées, que l'on visite une à une. Le réglage de la part
-signalée se répercute pendant le geste. Les zones sont exactement celles de la commande
-`defects-detect`.
+résultat ne sort, polices et bibliothèques sont embarquées.
+
+Le site montre le travail du détecteur comme un contrôle par ressuage : un trait parcourt la
+pièce et dépose un voile blanc de révélateur, et le rouge ressort là où la surface réagit, en
+taches qui s'étalent. Les zones sont ensuite entourées et numérotées ; chacune est montrée par un
+extrait de la surface réelle, et une lampe rasante fait ressortir le relief sous le curseur. Les
+taches sont un dessin des cases signalées ; les zones et leurs mesures sont exactement celles de
+la commande `defects-detect`.
 
 Clavier : `↓` et `↑` pour passer d'une zone à l'autre, `Échap` pour revenir à la pièce entière,
-`H` pour masquer les marques.
+`H` pour masquer taches et cercles, `R` pour le révélateur, `L` pour la lampe rasante, `Espace`
+pour la ronde d'inspection.
 
 ### Évaluer un détecteur
 

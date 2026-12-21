@@ -105,6 +105,20 @@ export function overviewUrl(id: string): string {
   return `/api/scans/${id}/overview.jpg`;
 }
 
+/** Extrait de la surface autour d'une boîte du repère d'affichage, pour la planche contact. */
+export function cropUrl(id: string, box: Box, info: ImageInfo, side = 240): string {
+  const w = box[2] - box[0];
+  const h = box[3] - box[1];
+  const half = Math.max(w, h, 420) * 0.7; // un carré, avec de la marge : on voit où est la zone
+  const cx = (box[0] + box[2]) / 2;
+  const cy = (box[1] + box[3]) / 2;
+  const x0 = Math.max(0, Math.round(cx - half));
+  const y0 = Math.max(0, Math.round(cy - half));
+  const x1 = Math.min(info.width, Math.round(cx + half));
+  const y1 = Math.min(info.height, Math.round(cy + half));
+  return `/api/scans/${id}/crop.jpg?x0=${x0}&y0=${y0}&x1=${x1}&y1=${y1}&side=${side}`;
+}
+
 export async function startAnalysis(id: string): Promise<ScanStatus> {
   return (await (await request(`/api/scans/${id}/analysis`, { method: "POST" })).json()).status;
 }

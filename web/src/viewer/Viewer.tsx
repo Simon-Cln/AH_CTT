@@ -8,6 +8,7 @@ import { type ImageInfo, tileUrl } from "../api";
 import { type Frame, flight, flightDuration } from "../geometry";
 import { seconds } from "../motion";
 import { HeatLayer, type HeatUniforms } from "./heatLayer";
+import { LampLayer } from "./lampLayer";
 import { ZoneLayer } from "./zoneLayer";
 
 export type Margins = { left: number; right: number; top: number; bottom: number };
@@ -26,6 +27,8 @@ export type ViewerHandle = {
   whole(): Frame;
   /** Rectangle de la pièce à l'écran, en pixels de page (vue d'ensemble). */
   restingRect(): DOMRect;
+  /** Allume ou éteint la lampe rasante. */
+  lamp(on: boolean): void;
 };
 
 type Props = {
@@ -35,6 +38,8 @@ type Props = {
   info: ImageInfo;
   margins: Margins;
   onView(view: { x0: number; y0: number; x1: number; y1: number }): void;
+  /** Point de la pièce sous le curseur (repère d'affichage), ou null hors de la pièce. */
+  onPoint(point: { x: number; y: number } | null): void;
   onReady(): void;
   onFailure(message: string): void;
 };
@@ -44,12 +49,13 @@ function tokenRgb(name: string): [number, number, number] {
   return [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255) as [number, number, number];
 }
 
-export function Viewer({ handle, scanId, info, margins, onView, onReady, onFailure }: Props) {
+export function Viewer({ handle, scanId, info, margins, onView, onPoint, onReady, onFailure }: Props) {
   const host = useRef<HTMLDivElement>(null);
+  const lampCanvas = useRef<HTMLCanvasElement>(null);
   const heatCanvas = useRef<HTMLCanvasElement>(null);
   const zoneCanvas = useRef<HTMLCanvasElement>(null);
-  const callbacks = useRef({ onView, onReady, onFailure });
-  callbacks.current = { onView, onReady, onFailure };
+  const callbacks = useRef({ onView, onPoint, onReady, onFailure });
+  callbacks.current = { onView, onPoint, onReady, onFailure };
 
   useEffect(() => {
     const element = host.current!;
@@ -61,6 +67,7 @@ export function Viewer({ handle, scanId, info, margins, onView, onReady, onFailu
     const viewer = OpenSeadragon({
       element,
       prefixUrl: "",
+      drawer: "canvas", // un canevas ordinaire : la lampe rasante peut le relire
       showNavigationControl: false,
       tileSources: {
         width: info.width,
@@ -84,20 +91,38 @@ export function Viewer({ handle, scanId, info, margins, onView, onReady, onFailu
     } as OpenSeadragon.Options);
 
     let heat: HeatLayer;
+    let lamp: LampLayer;
     try {
       heat = new HeatLayer(heatCanvas.current!);
+      lamp = new LampLayer(lampCanvas.current!);
     } catch (failure) {
       callbacks.current.onFailure((failure as Error).message);
       viewer.destroy();
       return;
     }
-    heat.setColors(tokenRgb("--minium"), tokenRgb("--fond"));
+    heat.setColors(tokenRgb("--penetrant"), tokenRgb("--penetrant-fonce"), tokenRgb("--revelateur"));
     const zones = new ZoneLayer(zoneCanvas.current!, invalidate);
     zones.setColors(
-      getComputedStyle(document.documentElement).getPropertyValue("--minium").trim(),
+      getComputedStyle(document.documentElement).getPropertyValue("--penetrant").trim(),
       "#ffffff",
     );
-    const uniforms: HeatUniforms = { cut: null, top: 1, marks: 1, veil: 0, reveal: 1, sweep: -1 };
+    const uniforms: HeatUniforms = { cut: null, top: 1, floor: 0, marks: 1, veil: 0, reveal: 1, sweep: -1 };
+    document.fonts.ready.then(invalidate); // les numéros de zone attendent leur police
+
+    // Lampe rasante et point sous le curseur.
+    const beam = { power: 0, x: -1000, y: -1000 };
+    const onMove = (event: PointerEvent) => {
+      const box = element.getBoundingClientRect();
+      beam.x = event.clientX - box.left;
+      beam.y = event.clientY - box.top;
+      const p = viewer.viewport.viewerElementToImageCoordinates(new OpenSeadragon.Point(beam.x, beam.y));
+      const inside = p.x >= 0 && p.y >= 0 && p.x <= info.width && p.y <= info.height;
+      callbacks.current.onPoint(inside ? { x: p.x, y: p.y } : null);
+      if (beam.power > 0) invalidate();
+    };
+    const onLeave = () => callbacks.current.onPoint(null);
+    element.addEventListener("pointermove", onMove);
+    element.addEventListener("pointerleave", onLeave);
 
     const project = (x: number, y: number): [number, number] => {
       const p = viewer.viewport.imageToViewerElementCoordinates(new OpenSeadragon.Point(x, y));
@@ -165,6 +190,10 @@ export function Viewer({ handle, scanId, info, margins, onView, onReady, onFailu
         const b = viewer.viewport.viewportToViewerElementCoordinates(home.getBottomRight());
         return new DOMRect(box.left + a.x, box.top + a.y, b.x - a.x, b.y - a.y);
       },
+      lamp: (on) => {
+        element.classList.toggle("visionneuse__piece--lampe", on);
+        gsap.to(beam, { power: on ? 1 : 0, duration: seconds(0.6), ease: "expo.out", onUpdate: invalidate });
+      },
     };
 
     viewer.addHandler("update-viewport", invalidate);
@@ -184,6 +213,9 @@ export function Viewer({ handle, scanId, info, margins, onView, onReady, onFailu
       const ratio = window.devicePixelRatio || 1;
       heat.resize(width, height, ratio);
       zones.resize(width, height, ratio);
+      lamp.resize(width, height, ratio);
+      const scene = (viewer.drawer as unknown as { canvas: HTMLCanvasElement }).canvas;
+      lamp.draw(scene, beam.x, beam.y, Math.min(width, height) * 0.34, beam.power, ratio);
       heat.draw(
         [project(0, 0), project(info.width, 0), project(0, info.height), project(info.width, info.height)],
         width,
@@ -204,6 +236,9 @@ export function Viewer({ handle, scanId, info, margins, onView, onReady, onFailu
     return () => {
       cancelAnimationFrame(raf);
       gsap.killTweensOf(journey);
+      gsap.killTweensOf(beam);
+      element.removeEventListener("pointermove", onMove);
+      element.removeEventListener("pointerleave", onLeave);
       heat.clear();
       viewer.destroy();
       handle.current = null;
@@ -215,6 +250,7 @@ export function Viewer({ handle, scanId, info, margins, onView, onReady, onFailu
   return (
     <div className="visionneuse">
       <div ref={host} className="visionneuse__piece" />
+      <canvas ref={lampCanvas} className="visionneuse__couche" aria-hidden="true" />
       <canvas ref={heatCanvas} className="visionneuse__couche" aria-hidden="true" />
       <canvas ref={zoneCanvas} className="visionneuse__couche" aria-hidden="true" />
     </div>

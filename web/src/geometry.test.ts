@@ -3,6 +3,7 @@ import type { Zone } from "./api";
 import {
   OFF,
   TODO,
+  columnPeaks,
   cutFor,
   emptyHeat,
   flight,
@@ -136,5 +137,16 @@ describe("nombres", () => {
     expect(thousands(980)).toBe("980");
     expect(percent(0.0123)).toBe("1,23\u00a0%");
     expect(percent(0.05, 0)).toBe("5\u00a0%");
+  });
+});
+
+describe("tracé le long de la pièce", () => {
+  it("garde la réponse la plus forte de chaque colonne et ignore ce qui n'est pas la pièce", () => {
+    const heat = emptyHeat(2, 3, 32);
+    heat.values.set([1, OFF, TODO, 4, OFF, TODO]);
+    const peaks = columnPeaks(heat);
+    expect(peaks[0]).toBe(4);
+    expect(Number.isNaN(peaks[1])).toBe(true);
+    expect(Number.isNaN(peaks[2])).toBe(true);
   });
 });
