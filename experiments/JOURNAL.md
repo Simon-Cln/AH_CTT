@@ -28,6 +28,8 @@ boîte. Même taux de fausses alarmes que la mesure par tuile.
 | `probe-dinov2-s14-poly` | 53 / 155 (34,2 %) | 37 / 155 (23,9 %) | 119 / 155 (76,8 %) | 91 / 155 (58,7 %) |
 | `probe-dinov2-s14-x2-poly` | 71 / 155 (45,8 %) | 43 / 155 (27,7 %) | 123 / 155 (79,4 %) | 88 / 155 (56,8 %) |
 | **`probe-dinov2-s14-eq`** | **84 / 155 (54,2 %)** | **60 / 155 (38,7 %)** | **125 / 155 (80,6 %)** | **106 / 155 (68,4 %)** |
+| `probe-dinov2-s14-x2-eq` | 86 / 155 (55,5 %) | 52 / 155 (33,5 %) | 118 / 155 (76,1 %) | 85 / 155 (54,8 %) |
+| `seghead-dinov2-s14` | 76 / 155 (49,0 %) | 55 / 155 (35,5 %) | 125 / 155 (80,6 %) | 101 / 155 (65,2 %) |
 
 Lecture : environ un défaut sur cinq compté « retrouvé » par tuile l'était grâce à une réaction
 située ailleurs dans la tuile. Les rectangles larges restent faciles à toucher.
@@ -208,3 +210,44 @@ panneau à l'autre.
 **Conclusion** : la pondération par défaut est adoptée comme réglage de référence. Les petits
 défauts isolés restent le problème ouvert, et ni la résolution, ni le choix des étiquettes, ni
 la pondération ne l'ont réglé avec un classifieur de cases.
+
+## 2026-12-21 — `seghead-dinov2-s14` : tête de segmentation, et le plafond des petits défauts
+
+**Idée** : remplacer le classifieur de cases par une petite tête qui regarde le voisinage (deux
+convolutions 3 x 3, 128 canaux), apprise 30 passages par lot. Positifs pondérés par défaut,
+toutes les cases des tuiles saines en négatif, reste des tuiles avec défaut ignoré. Code
+`db93be9`.
+
+**Résultat** : jeu égal avec `probe-dinov2-s14-eq`, sans percée.
+
+| Mesure | `probe-…-eq` | `seghead` | `probe-…-x2-eq` |
+|---|---|---|---|
+| Par tuile, à 1 % | 84 / 155 | 76 / 155 | 86 / 155 |
+| Par tuile, à 5 % | 125 / 155 | 125 / 155 | 118 / 155 |
+| Localisée, à 1 % | 60 / 155 | 55 / 155 | 52 / 155 |
+| Localisée, à 5 % | 106 / 155 | 101 / 155 | 85 / 155 |
+| Petits défauts (< 100 px), localisée à 5 % | 25 / 49 | 26 / 49 | 18 / 49 |
+
+La tête est plus régulière d'un lot à l'autre (écart-type de 5 points par tuile à 5 %, contre
+13,5), mais sa perte finale très basse (0,004 à 0,046) suggère qu'elle apprend par cœur ses
+quelques centaines de tuiles positives.
+
+**Le plafond des petits défauts** (`petits_defauts.py`, sur `probe-dinov2-s14-eq`)
+
+Les 24 petits défauts manqués sont tous dans deux scans : `C_3-02` (11) et `F_2-02` (13). En les
+regardant :
+
+- Ils sont sur des surfaces couvertes de marques sombres du même aspect (taches, traînées), dont
+  la plupart ne sont pas annotées. Rien ne distingue visuellement le défaut annoté de ses voisins.
+- Les 25 petits défauts retrouvés sont au contraire des taches nettes, isolées sur un fond propre.
+
+Le seuil d'un scan est fixé sur ses tuiles « saines » ; quand celles-ci portent les mêmes marques
+que les défauts annotés, aucun modèle ne peut les séparer. Quatre leviers essayés (résolution,
+étiquettes, pondération, tête de segmentation) butent sur le même demi.
+
+**Conclusion** : sur les petits défauts, la limite est celle des annotations, pas du modèle. Sur
+ces deux scans, il faut qu'un expert dise lesquelles des marques sont de la corrosion. D'ici là,
+le réglage de référence reste `probe-dinov2-s14-eq` : plus simple que la tête de segmentation,
+pour le même résultat (principe V).
+
+**Durée** : 4 min 30 pour apprendre et noter les cinq lots.
